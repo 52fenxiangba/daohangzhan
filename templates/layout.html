@@ -1,0 +1,114 @@
+{{define "base"}}<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{.Title}}</title>
+  <meta name="description" content="{{.Description}}">
+  <meta name="keywords" content="{{.Keywords}}">
+  <meta name="dateUpdate" content="{{.DateUpdate}}">
+  <link rel="canonical" href="{{.Canonical}}">
+  <script type="application/ld+json">{{.JSONLD}}</script>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="{{if .HeroHeader}}has-hero{{else}}has-solid{{end}}">
+  <header class="site-header {{if .HeroHeader}}header-hero{{else}}header-solid{{end}}">
+    <div class="container header-inner">
+      <div class="header-left">
+        <a href="/" class="logo" aria-label="技术导航站首页">
+          <svg class="logo-diamond" viewBox="0 0 28 24" width="26" height="22" aria-hidden="true">
+            <polygon points="6,2 22,2 27,8 14,22 1,8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <polyline points="1,8 27,8" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <polyline points="9,2 11,8 14,22 17,8 19,2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          </svg>
+          <span class="logo-text">技术导航</span>
+          <span class="logo-badge">旗舰版</span>
+        </a>
+        <nav class="main-nav" aria-label="主导航">
+          <a href="/" class="nav-item {{if eq .ActiveNav "home"}}active{{end}}">首页</a>
+          <a href="/html/ls/1.html" class="nav-item {{if eq .ActiveNav "category"}}active{{end}}">分类</a>
+          <a href="/html/update.html" class="nav-item {{if eq .ActiveNav "update"}}active{{end}}">文章资源</a>
+          <a href="/html/tools.html" class="nav-item {{if eq .ActiveNav "tools"}}active{{end}}">在线工具</a>
+          <a href="/html/rank.html" class="nav-item {{if eq .ActiveNav "rank"}}active{{end}}">排行榜</a>
+        </nav>
+      </div>
+      <div class="time-winter">
+        <div class="clock-box" id="liveClock" aria-label="当前时间">
+          <span class="clock-num" id="clkMonth">--</span><span class="clock-unit">月</span>
+          <span class="clock-num" id="clkDay">--</span><span class="clock-unit">日</span>
+          <span class="clock-time" id="clkTime">--:--:--</span>
+          <span class="clock-week" id="clkWeek">周-</span>
+        </div>
+        <a href="/ad.html" class="biz-link">
+          <span>商务合作</span>
+          <svg class="qq-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <ellipse cx="12" cy="13" rx="7" ry="8" fill="#1e293b"/>
+            <ellipse cx="12" cy="14.5" rx="4.5" ry="5.5" fill="#ffffff"/>
+            <circle cx="9.8" cy="9.2" r="1.1" fill="#ffffff"/>
+            <circle cx="14.2" cy="9.2" r="1.1" fill="#ffffff"/>
+            <polygon points="9.5,11.2 14.5,11.2 12,13.2" fill="#f59e0b"/>
+            <path d="M5.5 14c-1.5 1.5-1.5 3.5 0 4.5M18.5 14c1.5 1.5 1.5 3.5 0 4.5" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round"/>
+            <rect x="7" y="12.2" width="10" height="2.1" rx="1" fill="#ef4444"/>
+          </svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  {{template "content" .}}
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-links">
+        {{range .Settings.FooterLinks}}
+        <a href="{{.URL}}" {{if .NewTab}}target="_blank" rel="noopener noreferrer"{{end}}>{{.Name}}</a>
+        {{end}}
+      </div>
+      <div class="footer-copy">
+        <span>{{.Settings.Copyright}}</span>
+        <span class="icp-dot"></span>
+        {{if .Settings.ICPURL}}
+        <a href="{{.Settings.ICPURL}}" target="_blank" rel="noopener noreferrer">{{.Settings.ICP}}</a>
+        {{else}}
+        <span>{{.Settings.ICP}}</span>
+        {{end}}
+        <span class="disclaimer">{{.Settings.FooterDisclaimer}}</span>
+      </div>
+    </div>
+  </footer>
+
+  <nav class="mobile-tabbar" aria-label="移动端底部导航">
+    <a href="/" class="m-tab {{if eq .ActiveNav "home"}}active{{end}}">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/></svg>
+      <span>首页</span>
+    </a>
+    <a href="/html/ls/1.html" class="m-tab {{if eq .ActiveNav "category"}}active{{end}}">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+      <span>分类</span>
+    </a>
+    <a href="/html/update.html" class="m-tab {{if eq .ActiveNav "update"}}active{{end}}">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/></svg>
+      <span>资源</span>
+    </a>
+    <a href="/html/tools.html" class="m-tab {{if eq .ActiveNav "tools"}}active{{end}}">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+      <span>工具</span>
+    </a>
+    <a href="/html/rank.html" class="m-tab {{if eq .ActiveNav "rank"}}active{{end}}">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg>
+      <span>榜单</span>
+    </a>
+  </nav>
+
+  <button type="button" class="backtop" id="backTopBtn" aria-label="回到顶部">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="18 15 12 9 6 15"/>
+    </svg>
+    <span>TOP</span>
+  </button>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
+{{end}}
+{{define "layout.html"}}{{template "base" .}}{{end}}

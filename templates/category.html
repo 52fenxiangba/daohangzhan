@@ -1,0 +1,85 @@
+{{define "content"}}
+<main class="container subpage-main">
+  <section class="fenlei">
+    <div class="fenlei-head">
+      <div class="fenlei-title-wrap">
+        <h1 class="box-title">网站分类</h1>
+        <span class="fenlei-count">全站共收录 {{.TotalSiteCount}} 站 · 当前 {{len .Sites}} 站</span>
+      </div>
+      <form class="searchweb-form" method="get" action="/html/ls/{{.CurrentCategory.ID}}.html">
+        <input type="search" name="q" value="{{.Query}}" placeholder="输入想搜索的网址或名称" aria-label="输入想搜索的网址或名称">
+        <button type="submit" aria-label="搜索">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </button>
+      </form>
+    </div>
+
+    <ul id="type_list" class="type-list">
+      {{range .Categories}}
+      <li>
+        <a href="/html/ls/{{.ID}}.html" class="{{if eq $.CurrentCategory.ID .ID}}hover{{end}}">{{.Name}}<em class="cat-btn-count">{{index $.CatCounts .ID}}</em></a>
+      </li>
+      {{end}}
+    </ul>
+
+    {{if .Query}}
+    <div class="cat-search-bar">
+      <span>当前检索关键词：“<strong>{{.Query}}</strong>”，共命中 {{len .Sites}} 个站点</span>
+      <a href="/html/ls/{{.CurrentCategory.ID}}.html">清空搜索</a>
+    </div>
+    {{end}}
+  </section>
+
+  <section class="lists">
+    {{if .Sites}}
+    <div class="cat-big-grid" id="catBigGrid" data-batch="15" data-total="{{len .Sites}}">
+      {{range $idx, $s := .Sites}}
+      <article class="cat-big-card {{if and (eq $.Query "") (ge $idx 15)}}is-hidden-card{{end}}" data-idx="{{$idx}}">
+        <a href="{{siteDetailURL $s}}">
+          <div class="cat-big-logo">
+            <span class="cat-logo-ico-wrap"><img src="/favicon/{{$s.ID}}" alt="{{$s.Name}}" loading="lazy"></span>
+            <div class="cat-logo-text">
+              <strong>{{$s.Name}}</strong>
+              <small>{{hostOf $s.URL}}</small>
+            </div>
+          </div>
+          {{if and $s.SubTitle (ne $s.SubTitle $s.Name)}}
+          <div class="cat-card-sub">{{$s.SubTitle}}</div>
+          {{end}}
+          <p class="introduce">{{$s.Desc}}</p>
+          <div class="cat-card-foot">
+            <span class="cat-card-heat">热度 {{$s.TotalClicks}}</span>
+            {{if eq $s.Section "top"}}
+            <span class="cat-card-tag is-top">精选置顶</span>
+            {{else if eq $s.Section "featured"}}
+            <span class="cat-card-tag is-feat">编辑推荐</span>
+            {{else if eq $s.Section "quick"}}
+            <span class="cat-card-tag is-quick">名录速达</span>
+            {{else}}
+            <span class="cat-card-tag">直达详情</span>
+            {{end}}
+          </div>
+        </a>
+      </article>
+      {{end}}
+    </div>
+    {{if and (eq .Query "") (gt (len .Sites) 15)}}
+    <div class="flow-more-bar flow-sentinel" id="flowSentinel" role="status" aria-live="polite" tabindex="0">
+      <span class="flow-spinner" aria-hidden="true"></span>
+      <span class="flow-sentinel-text" id="flowSentinelText">下滑自动瀑布加载更多（已显示 15 / 共 {{len .Sites}} 个）</span>
+    </div>
+    {{else}}
+    <div class="flow-more-hint">已展示全部 {{len .Sites}} 个站点 · 没有更多了</div>
+    {{end}}
+    {{else}}
+    <div class="empty-state panel-box">
+      <p>暂未找到匹配“{{.Query}}”的网站。</p>
+      <a href="/html/ls/0.html" class="btn-outline-primary inline-btn">查看全部分类站点</a>
+    </div>
+    {{end}}
+  </section>
+</main>
+{{end}}

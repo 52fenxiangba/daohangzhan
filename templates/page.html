@@ -1,0 +1,94 @@
+{{define "content"}}
+<section class="page-hero-banner">
+  <div class="banner-overlay-text">AI时代引领行业未来</div>
+</section>
+
+<main class="container single-page-main">
+  <div class="panel-box single-page-shell">
+    <aside class="page-side-nav">
+      <a href="/about.html" class="side-nav-link {{if eq .PageKey "about"}}active{{end}}">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>关于我们</span>
+      </a>
+      <a href="/ad.html" class="side-nav-link {{if eq .PageKey "ad"}}active{{end}}">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 12h2l2-4 2 8 2-4h2"/></svg>
+        <span>广告合作</span>
+      </a>
+      <a href="/send.html" class="side-nav-link {{if eq .PageKey "send"}}active{{end}}">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4M15 16h3M16.5 14.5v3"/></svg>
+        <span>申请收录</span>
+      </a>
+      <a href="/idea.html" class="side-nav-link {{if eq .PageKey "idea"}}active{{end}}">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+        <span>意见反馈</span>
+      </a>
+    </aside>
+
+    <div class="page-center-body">
+      {{if eq .PageKey "send"}}
+      <h1 class="box-title">申请收录</h1>
+      {{if .FormError}}<div class="alert-box alert-err">{{.FormError}}</div>{{end}}
+      {{if .FormOK}}<div class="alert-box alert-ok">{{.FormOK}}</div>{{end}}
+      <form method="post" action="/send.html" class="send-form">
+        <div class="form-row-two">
+          <input type="text" name="name" value="{{.FormName}}" maxlength="60" placeholder="网站标题名称" required>
+          <input type="text" name="link" value="{{.FormLink}}" maxlength="200" placeholder="网站域名" required>
+        </div>
+        <textarea name="remake" rows="6" maxlength="500" placeholder="您想给站长说的话">{{.FormRemark}}</textarea>
+        <div class="form-captcha-row">
+          <input type="text" name="captcha" maxlength="8" placeholder="验证码" required autocomplete="off">
+          <img src="/captcha" alt="验证码，点击刷新" class="captcha-img" id="captchaImg" title="点击刷新验证码">
+        </div>
+        <button type="submit" class="btn-solid-primary form-submit-btn">提交申请</button>
+      </form>
+
+      {{else if eq .PageKey "idea"}}
+      <h1 class="box-title">意见反馈</h1>
+      {{if .FormError}}<div class="alert-box alert-err">{{.FormError}}</div>{{end}}
+      {{if .FormOK}}<div class="alert-box alert-ok">{{.FormOK}}</div>{{end}}
+      <form method="post" action="/idea.html" class="send-form">
+        <input type="text" name="contact" value="{{.FormName}}" maxlength="80" placeholder="联系方式（QQ/邮箱，选填）">
+        <textarea name="content" rows="6" maxlength="500" placeholder="请描述您发现的死链、建议或合作意向..." required>{{.FormRemark}}</textarea>
+        <div class="form-captcha-row">
+          <input type="text" name="captcha" maxlength="8" placeholder="验证码" required autocomplete="off">
+          <img src="/captcha" alt="验证码，点击刷新" class="captcha-img" id="captchaImg" title="点击刷新验证码">
+        </div>
+        <button type="submit" class="btn-solid-primary form-submit-btn">提交反馈</button>
+      </form>
+
+      {{else if eq .PageKey "ad"}}
+      <h1 class="box-title">广告合作</h1>
+      <p class="page-p">技术导航站长期聚焦技术教程、站长工具与效率资源导航，支持首页品牌展示与精准流量推荐合作。</p>
+      <table class="ad-price-table">
+        <thead>
+          <tr><th>展示位置</th><th>规格说明</th><th>月度参考价</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>首页头部横幅位</td><td>三列通栏图片展示，支持跳转统计</td><td>500 元/月</td></tr>
+          <tr><td>首页第一推荐区（1-2排）</td><td>含图标、站名与两行简介（10席）</td><td>400 元/月</td></tr>
+          <tr><td>首页精选区（3-5排）</td><td>独立灰底卡片推荐（15席）</td><td>300 元/月</td></tr>
+          <tr><td>分类目录置顶位</td><td>对应分类顶部优先展示</td><td>200 元/月</td></tr>
+        </tbody>
+      </table>
+      <p class="page-p">商务洽谈请联系站长 QQ：<strong>6595504</strong>（请注明来意与目标站点域名）。</p>
+
+      {{else}}
+      <h1 class="box-title">关于我们</h1>
+      <p class="page-p">技术导航站致力于为开发者、站长与互联网效率爱好者提供纯净、可靠、即搜即达的网址导航服务。</p>
+      <p class="page-p">站点涵盖资源、权益、个性、导航、下载、新闻、论坛、设计、AIGC、直播、学习、游戏、购物、IDC、站长、影视、小说、动漫、音乐与其他共 20 个大类，并内置常用站长及效率在线工具。</p>
+      <p class="page-p">欢迎优质站点通过「申请收录」提交审核，共同维护清爽高效的互联网索引环境。</p>
+      {{end}}
+    </div>
+
+    <aside class="page-right-note">
+      <div class="rules-card">
+        <h3>收录条件：</h3>
+        <p>1、百度权重1以上，日流量300IP以上</p>
+        <p>2、正规网站，不违反法律的</p>
+        <p>3、已将导航站(www.daohangzhan.com)添加友链的</p>
+        <p>4、不能是新网站，网站内容也不能不完善</p>
+      </div>
+    </aside>
+  </div>
+</main>
+{{end}}

@@ -1,0 +1,107 @@
+{{define "content"}}
+<main class="container subpage-main">
+  <section class="panel-box detail-hero-box">
+    <div class="detail-left">
+      <div class="detail-thumb" style="--accent: {{.Site.IconBg}};">
+        <span class="detail-ico-box"><img src="/favicon/{{.Site.ID}}" alt="{{.Site.Name}}"></span>
+        <div class="thumb-name">{{.Site.Name}}</div>
+        <div class="thumb-url">{{.Site.URL}}</div>
+      </div>
+      <a href="{{siteGoURL .Site}}" target="_blank" rel="noopener noreferrer" class="btn-solid-primary">直接访问</a>
+      <a href="/html/ls/{{.Site.CategoryID}}.html" class="btn-outline-primary">类似网站</a>
+    </div>
+
+    <div class="detail-right">
+      <h1 class="detail-title">{{.Site.SubTitle}}</h1>
+      <div class="detail-meta-grid">
+        <div class="meta-item">
+          <span class="meta-label">网站打分：</span>
+          <span class="meta-stars" aria-label="{{.Site.Rating}}星">
+            {{range (stars .Site.Rating)}}<svg viewBox="0 0 20 20" width="16" height="16" fill="#fadb14"><polygon points="10,1.5 12.7,7 18.8,7.9 14.4,12.2 15.4,18.2 10,15.3 4.6,18.2 5.6,12.2 1.2,7.9 7.3,7"/></svg>{{end}}
+          </span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">网址链接：</span>
+          <a href="{{siteGoURL .Site}}" target="_blank" rel="noopener noreferrer" class="meta-link">{{.Site.URL}}</a>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">收录时间：</span>
+          <span class="meta-val">{{.Site.AddedAt}}</span>
+        </div>
+
+        <div class="meta-item">
+          <span class="meta-label">网站语言：</span>
+          <span class="meta-val">{{.Site.Language}}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">所属分类：</span>
+          <a href="/html/ls/{{.CurrentCategory.ID}}.html" class="meta-link">{{.CurrentCategory.Name}}</a>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">站长QQ：</span>
+          <span class="meta-val">{{.Site.QQ}}</span>
+        </div>
+
+        <div class="meta-item">
+          <span class="meta-label">今日点击：</span>
+          <span class="meta-val">{{.Site.TodayClicks}}人</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">本月点击：</span>
+          <span class="meta-val">{{.Site.MonthClicks}}人次</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">累计点击：</span>
+          <span class="meta-val">{{.Site.TotalClicks}}人次</span>
+        </div>
+
+        <div class="meta-item">
+          <span class="meta-label">百度权重：</span>
+          <span class="weight-badge weight-baidu">百 {{.Site.BaiduWeight}}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">搜狗权重：</span>
+          <span class="weight-badge weight-sogou">S {{.Site.SogouWeight}}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">谷歌权重：</span>
+          <span class="weight-badge weight-google">g+ {{.Site.GoogleWeight}}</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel-box detail-body-box">
+    <div class="detail-section">
+      <h2 class="box-title">网站介绍</h2>
+      <p class="detail-intro">{{.Site.Desc}}</p>
+    </div>
+
+    <div class="detail-section">
+      <h2 class="box-title">人气走势</h2>
+      <div class="trend-wrap">
+        {{trendSVG .Site.Trend}}
+      </div>
+    </div>
+
+    {{if .SimilarSites}}
+    <div class="detail-section">
+      <h2 class="box-title">类似网站</h2>
+      <ul class="similar-grid">
+        {{range .SimilarSites}}
+        <li class="site-card featured-card">
+          <a href="{{siteDetailURL .}}">
+            <div class="site-head">
+              <img class="site-favicon-img" src="/favicon/{{.ID}}" alt="{{.Name}}" width="20" height="20" loading="lazy">
+              <span class="site-name">{{.Name}}</span>
+            </div>
+            <p class="a_content Line2">{{.Desc}}</p>
+          </a>
+        </li>
+        {{end}}
+      </ul>
+    </div>
+    {{end}}
+  </section>
+</main>
+{{end}}

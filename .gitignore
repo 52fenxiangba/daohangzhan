@@ -1,0 +1,13 @@
+# 运行时数据与本地缓存（包含管理员密码哈希、R2 密钥等敏感配置，严禁上传仓库）
+/data/
+/backups/
+/dist/
+
+# 编译产物与临时文件
+*.exe
+/daohangzhan
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

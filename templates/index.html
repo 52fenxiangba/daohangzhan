@@ -1,0 +1,304 @@
+{{define "content"}}
+<section class="indexSearch">
+  <div class="search-inner">
+    <div class="searchType" id="searchEngineTabs" role="tablist" aria-label="搜索引擎切换">
+      <button type="button" class="engine-tab active" data-key="baidu" data-url="https://www.baidu.com/s?ie=utf-8&wd=">百度</button>
+      <button type="button" class="engine-tab" data-key="360" data-url="https://www.so.com/s?q=">360</button>
+      <button type="button" class="engine-tab" data-key="sogou" data-url="https://www.sogou.com/web?query=">搜狗</button>
+      <button type="button" class="engine-tab" data-key="bing" data-url="https://cn.bing.com/search?q=">Bing</button>
+      <button type="button" class="engine-tab" data-key="google" data-url="https://www.google.com.hk/search?q=">谷歌</button>
+      <button type="button" class="engine-tab" data-key="site" data-url="/html/ls/0.html?q=">站内</button>
+    </div>
+    <form class="searchDiv" id="heroSearchForm" onsubmit="return false;">
+      <input type="search" id="heroSearchInput" value="技术导航" autocomplete="off" aria-label="搜索关键词">
+      <a href="https://www.baidu.com/s?ie=utf-8&wd=%E6%8A%80%E6%9C%AF%E5%AF%BC%E8%88%AA" target="_blank" rel="noopener noreferrer" class="search-btn" id="heroSearchBtn">搜索一下</a>
+    </form>
+    <div class="hotUl" id="hotKeywords">
+      <button type="button" class="hot-tag" data-kw="导航站">导航站</button>
+      <button type="button" class="hot-tag" data-kw="导航天下">导航天下</button>
+      <button type="button" class="hot-tag" data-kw="技术导航">技术导航</button>
+      <button type="button" class="hot-tag" data-kw="QQ技术网">QQ技术网</button>
+      <button type="button" class="hot-tag" data-kw="QQ资源网">QQ资源网</button>
+      <button type="button" class="hot-tag" data-kw="爱Q生活网">爱Q生活网</button>
+      <button type="button" class="hot-tag" data-kw="小刀娱乐网">小刀娱乐网</button>
+      <button type="button" class="hot-tag" data-kw="技术QQ导航">技术QQ导航</button>
+      <button type="button" class="hot-tag" data-kw="技术导航站">技术导航站</button>
+    </div>
+  </div>
+  <div class="wave-wrapper wave-animation" aria-hidden="true">
+    <svg class="wave-svg wave-back" viewBox="0 0 1200 60" preserveAspectRatio="none">
+      <path d="M0,32 C200,58 400,6 600,32 C800,58 1000,6 1200,32 L1200,60 L0,60 Z" fill="rgba(255,255,255,0.22)"/>
+    </svg>
+    <svg class="wave-svg wave-front" viewBox="0 0 1200 60" preserveAspectRatio="none">
+      <path d="M0,26 C260,54 480,4 740,30 C960,52 1080,14 1200,28 L1200,60 L0,60 Z" fill="#F9F9F9"/>
+    </svg>
+  </div>
+</section>
+
+<main class="container index-main">
+  <!-- 黄金推荐位（6 格 + 我也想出现在这里）-->
+  <section class="panel-box spot-bar">
+    <div class="spot-head">
+      <span class="spot-head-label">黄金推荐位</span>
+      <a href="/send.html" class="spot-want-btn">我也想出现在这里</a>
+    </div>
+    <div class="spot-grid">
+      {{range .SpotSites}}
+      <a href="{{siteGoURL .}}" target="_blank" rel="noopener noreferrer" class="spot-item">
+        <span class="spot-ico">
+          <img src="/favicon/{{.ID}}" alt="{{.Name}}" width="18" height="18" loading="lazy">
+        </span>
+        <div class="spot-meta">
+          <strong>{{.Name}}</strong>
+          <span>{{.Desc}}</span>
+        </div>
+      </a>
+      {{end}}
+    </div>
+  </section>
+
+  <!-- 顶部三列横幅 -->
+  <section class="panel-box index-gg">
+    <a href="/go/4" target="_blank" rel="noopener noreferrer" class="gg-banner gg-blue">
+      <div class="gg-left">
+        <span class="gg-brand">QQ技术网</span>
+        <span class="gg-domain">WWW.QQJISHU.COM</span>
+      </div>
+      <div class="gg-right">
+        <strong>十年老站</strong>
+        <small>每日更新免费活动资源线报</small>
+      </div>
+    </a>
+    <a href="/ad.html" class="gg-banner gg-center">
+      <div class="gg-center-title">优质广告位，诚邀投放</div>
+      <span class="gg-pill">WWW.DAOHANGZHAN.COM</span>
+    </a>
+    <a href="/go/5" target="_blank" rel="noopener noreferrer" class="gg-banner gg-red">
+      <div class="gg-left">
+        <span class="gg-brand">QQ资源网</span>
+        <span class="gg-domain">WWW.QQZIYUAN.COM</span>
+      </div>
+      <div class="gg-right">
+        <strong>正式回归</strong>
+        <small>每日更新免费活动资源线报</small>
+      </div>
+    </a>
+  </section>
+
+  <!-- 置顶推荐区（10 站） -->
+  <section class="panel-box indexWebList">
+    <ul class="site-grid">
+      {{range $i, $s := .TopSites}}
+      <li class="site-card">
+        <a href="{{siteGoURL $s}}" target="_blank" rel="noopener noreferrer">
+          <div class="site-head">
+            <img class="site-favicon-img" src="/favicon/{{$s.ID}}" alt="{{$s.Name}}" width="20" height="20" loading="lazy">
+            <span class="site-name">{{$s.Name}}</span>
+            {{if ge $s.BaiduWeight 6}}<em class="br-badge">BR{{$s.BaiduWeight}}</em>{{end}}
+          </div>
+          <p class="a_content Line2">{{$s.Desc}}</p>
+        </a>
+      </li>
+      {{if eq $i 4}}<li class="grid-divider" aria-hidden="true"></li>{{end}}
+      {{end}}
+    </ul>
+  </section>
+
+  <!-- 精选常用推荐区（15 站） -->
+  <section class="panel-box indexWebList moneyList">
+    <ul class="site-grid">
+      {{range .FeaturedSites}}
+      <li class="site-card featured-card">
+        <a href="{{siteGoURL .}}">
+          <div class="site-head">
+            <img class="site-favicon-img" src="/favicon/{{.ID}}" alt="{{.Name}}" width="20" height="20" loading="lazy">
+            <span class="site-name">{{.Name}}</span>
+            {{if ge .BaiduWeight 6}}<em class="br-badge">BR{{.BaiduWeight}}</em>{{end}}
+          </div>
+          <p class="a_content Line2">{{.Desc}}</p>
+        </a>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+
+  <!-- 热门名录速达（7 列高密度，吸收 daohangtx 布局）-->
+  {{if .QuickSites}}
+  <section class="panel-box quick-wall">
+    <div class="box-title-row">
+      <h2 class="box-title">热门名录速达</h2>
+      <a href="/html/ls/0.html" class="more-arrow" aria-label="全部站点名录">&gt;</a>
+    </div>
+    <ul class="quick-grid">
+      {{range .QuickSites}}
+      <li class="quick-item">
+        <a href="{{siteGoURL .}}" target="_blank" rel="noopener noreferrer" title="{{.Desc}}">
+          <img class="site-favicon-img" src="/favicon/{{.ID}}" alt="{{.Name}}" width="20" height="20" loading="lazy">
+          <span>{{.Name}}</span>
+        </a>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+
+  <!-- 实用软件 -->
+  <section class="panel-box softGroup">
+    <div class="box-title-row">
+      <h2 class="box-title">实用软件</h2>
+      <a href="/html/update.html?tab=2" class="more-arrow" aria-label="更多实用软件">&gt;</a>
+    </div>
+    <div class="soft-grid">
+      {{range .Softwares}}
+      <a href="/html/update/2/{{.ID}}.html" class="soft-item">
+        <span class="soft-icon" style="background: {{.IconBg}};">{{softIcon .IconType}}</span>
+        <div class="soft-meta">
+          <strong class="soft-name">{{.Name}}</strong>
+          <span class="soft-date">{{.Date}}</span>
+        </div>
+      </a>
+      {{end}}
+    </div>
+  </section>
+
+  <!-- 双栏主体 -->
+  <section class="other-grid">
+    <div class="other-left">
+      <!-- 资源更新 -->
+      <div class="panel-box update-box">
+        <div class="box-title-row">
+          <h2 class="box-title">资源更新</h2>
+          <a href="/html/update.html" class="more-arrow" aria-label="更多资源更新">&gt;</a>
+        </div>
+        <ul class="update-list">
+          {{range .UpdateNews}}
+          <li>
+            {{if .ExternalURL}}
+            <a href="/article-go/{{.ID}}" target="_blank" rel="noopener noreferrer" class="update-link">
+            {{else}}
+            <a href="/html/update/{{.Kind}}/{{.ID}}.html" class="update-link">
+            {{end}}
+              <span class="update-badge">[{{.Badge}}]</span>
+              <span class="update-title">{{.Title}}</span>
+              <span class="update-date {{if .IsNew}}is-new{{end}}">{{.Date}}</span>
+            </a>
+          </li>
+          {{end}}
+        </ul>
+      </div>
+
+      <!-- 免费工具 -->
+      <div class="panel-box tools-box">
+        <div class="box-title-row">
+          <h2 class="box-title">免费工具</h2>
+          <a href="/html/tools.html" class="more-arrow" aria-label="更多免费工具">&gt;</a>
+        </div>
+        <div class="mini-tools-grid">
+          {{range .HomeTools}}
+          <a href="{{.URL}}" target="_blank" rel="noopener noreferrer" class="mini-tool-item" title="{{.Desc}}">
+            <span class="mini-tool-icon"><img src="{{if .IconURL}}{{.IconURL}}{{else}}/tool-favicon/{{.ID}}{{end}}" alt="{{.Name}}" width="55" height="55" loading="lazy"></span>
+            <span class="mini-tool-name">{{.ShortName}}</span>
+          </a>
+          {{end}}
+        </div>
+      </div>
+
+      <!-- 今日榜单 -->
+      <div class="panel-box top-box">
+        <div class="box-title-row">
+          <h2 class="box-title">今日榜单</h2>
+          <a href="/html/rank.html" class="more-arrow" aria-label="查看完整排行榜">&gt;</a>
+        </div>
+        <ul class="rank-list">
+          {{range $idx, $s := .Top10}}
+          {{$num := add $idx 1}}
+          <li>
+            <a href="{{siteDetailURL $s}}" class="rank-row">
+              <span class="rank-num rank-{{$num}}">{{$num}}</span>
+              <span class="rank-name">{{$s.Name}}</span>
+              <span class="rank-clicks">{{$s.TodayClicks}}</span>
+            </a>
+          </li>
+          {{end}}
+        </ul>
+      </div>
+
+      <!-- 热度指数 -->
+      <div class="panel-box heat-box">
+        <div class="box-title-row">
+          <h2 class="box-title">热度指数</h2>
+        </div>
+        <div class="heat-lines">
+          <p>今日共有{{.Heat.TodaySites}}个网站被点击<em>{{.Heat.TodayClicks}}</em>次</p>
+          <p>本月共有{{.Heat.MonthSites}}个网站被点击<em>{{.Heat.MonthClicks}}</em>次</p>
+          <p>累计共有{{.Heat.TotalSites}}个网站被点击<em>{{.Heat.TotalClicks}}</em>次</p>
+          <p>近期受大家欢迎的网站是：<a href="/html/ls/{{.Heat.PopularCatID}}/{{.Heat.PopularSiteID}}.html" class="heat-hot-link">{{.Heat.PopularName}}</a></p>
+        </div>
+      </div>
+    </div>
+
+    <div class="other-right">
+      <!-- 20 大分类索引 -->
+      <div class="panel-box cat-index-box">
+        <div class="box-title-row">
+          <h2 class="box-title">分类</h2>
+        </div>
+        <div class="cat-rows">
+          {{range .CategoryRows}}
+          {{if .Divider}}<div class="cat-group-sep" aria-hidden="true"></div>{{end}}
+          <div class="cat-row">
+            <a href="/html/ls/{{.Category.ID}}.html" class="cat-label">{{.Category.Name}}</a>
+            <div class="cat-sites">
+              {{range .Sites}}
+              <a href="{{siteDetailURL .}}" class="cat-site-link {{if eq .Highlight "red"}}hl-red{{else if eq .Highlight "pink"}}hl-pink{{end}}">
+                {{if .ShowIconInCat}}<img class="mini-fav-img" src="/favicon/{{.ID}}" alt="{{.Name}}" width="18" height="18" loading="lazy">{{end}}
+                <span>{{.Name}}</span>
+              </a>
+              {{end}}
+            </div>
+            <a href="/html/ls/{{.Category.ID}}.html" class="cat-more" aria-label="进入{{.Category.Name}}分类">&gt;</a>
+          </div>
+          {{end}}
+        </div>
+      </div>
+
+      <!-- 新鲜趣事 -->
+      <div class="panel-box news-box">
+        <div class="box-title-row">
+          <h2 class="box-title">新鲜趣事</h2>
+          <a href="/html/update.html?tab=1" class="more-arrow" aria-label="更多新鲜趣事">&gt;</a>
+        </div>
+        <div class="fun-grid">
+          {{range .FunArticles}}
+          {{if .ExternalURL}}
+          <a href="/article-go/{{.ID}}" target="_blank" rel="noopener noreferrer" class="fun-card">
+          {{else}}
+          <a href="/html/update/{{.Kind}}/{{.ID}}.html" class="fun-card">
+          {{end}}
+            <div class="fun-cover {{.CoverClass}}">
+              <span class="fun-cover-tag">{{.CoverLabel}}</span>
+            </div>
+            <div class="fun-info">
+              <h3 class="fun-title">{{.Title}}</h3>
+              <time class="fun-time">{{.FullTime}}</time>
+            </div>
+          </a>
+          {{end}}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 友情链接 -->
+  <section class="panel-box friends-link">
+    <div class="box-title-row">
+      <h2 class="box-title">友情链接</h2>
+    </div>
+    <div class="friends-row">
+      {{range .FriendLinks}}
+      <a href="{{.URL}}" {{if ne .URL "/"}}target="_blank" rel="noopener noreferrer"{{end}}>{{.Name}}</a>
+      {{end}}
+    </div>
+  </section>
+</main>
+{{end}}

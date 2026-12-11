@@ -1,0 +1,78 @@
+{{define "content"}}
+<main class="container subpage-main">
+  <section class="panel-box article-detail-box">
+    {{if eq .DetailKind "software"}}
+    <div class="soft-hero">
+      <span class="soft-icon soft-icon-lg" style="background: {{.Software.IconBg}};">{{softIcon .Software.IconType}}</span>
+      <div class="soft-hero-info">
+        <h1 class="detail-title">{{.Software.Name}}</h1>
+        <div class="soft-meta-line">
+          <span>版本：{{.Software.Version}}</span>
+          <span>大小：{{.Software.Size}}</span>
+          <span>更新日期：{{.Software.FullTime}}</span>
+          <span>浏览：{{.Software.Views}}</span>
+        </div>
+        <div class="soft-actions">
+          <a href="{{.Software.DownloadURL}}" target="_blank" rel="noopener noreferrer" class="btn-solid-primary inline-btn">前往官方下载</a>
+          <a href="/html/update.html?tab=2" class="btn-outline-primary inline-btn">返回软件列表</a>
+        </div>
+      </div>
+    </div>
+    <div class="detail-section">
+      <h2 class="box-title">软件简介</h2>
+      <p class="detail-intro">{{.Software.Desc}}</p>
+    </div>
+    {{if .Software.ExternalURL}}
+    <div class="article-origin-box">
+      <span>软件出处 / 原文地址：</span>
+      <a href="{{.Software.ExternalURL}}" target="_blank" rel="noopener noreferrer">{{.Software.ExternalURL}}</a>
+    </div>
+    {{end}}
+    {{else}}
+    <div class="article-head">
+      <div class="article-crumb">
+        <a href="/html/update.html">文章资源</a> / <span>{{.Article.Badge}}</span>
+      </div>
+      <h1 class="article-title">{{.Article.Title}}</h1>
+      <div class="article-meta">
+        {{if .Article.SourceName}}<span>来源：{{.Article.SourceName}}</span>{{end}}
+        <span>栏目：{{.Article.Badge}}</span>
+        <span>发布时间：{{.Article.FullTime}}</span>
+        <span>阅读：{{.Article.Views}} 次</span>
+      </div>
+    </div>
+    {{if .Article.CoverClass}}
+    <div class="article-cover-banner {{.Article.CoverClass}}">
+      <span>{{.Article.CoverLabel}}</span>
+    </div>
+    {{end}}
+    {{if .Article.Summary}}
+    <div class="article-summary">
+      <strong>导读摘要：</strong>{{.Article.Summary}}
+    </div>
+    {{end}}
+    {{if .Article.ContentHTML}}
+    <div class="article-content article-rich">
+      {{safeHTML .Article.ContentHTML}}
+    </div>
+    {{else}}
+    <div class="article-content">
+      {{nl2br .Article.Content}}
+    </div>
+    {{end}}
+    {{if .Article.ExternalURL}}
+    <div class="article-origin-box">
+      <span>本文为站内复现展示，原文地址：</span>
+      <a href="{{.Article.ExternalURL}}" target="_blank" rel="noopener noreferrer">{{.Article.ExternalURL}}</a>
+    </div>
+    {{end}}
+    <div class="article-foot">
+      {{if .Article.ExternalURL}}
+      <a href="{{.Article.ExternalURL}}" target="_blank" rel="noopener noreferrer" class="btn-solid-primary inline-btn">直达原文</a>
+      {{end}}
+      <a href="/html/update.html" class="btn-outline-primary inline-btn">返回文章列表</a>
+    </div>
+    {{end}}
+  </section>
+</main>
+{{end}}

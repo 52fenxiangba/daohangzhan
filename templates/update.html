@@ -1,0 +1,124 @@
+{{define "content"}}
+<div class="update-white-wrap">
+  <main class="container update-shell">
+    <aside class="update-side-nav">
+      <a href="/html/update.html?tab=all" class="u-nav-item {{if and (eq .Tab "all") (eq .SourceFilter "")}}hover{{end}}">
+        <span class="u-nav-ico"><svg viewBox="0 0 24 24" width="18" height="18"><rect x="3" y="3" width="8" height="8" rx="2" fill="#38bdf8"/><rect x="13" y="3" width="8" height="8" rx="2" fill="#facc15"/><rect x="3" y="13" width="8" height="8" rx="2" fill="#fb7185"/><rect x="13" y="13" width="8" height="8" rx="2" fill="#34d399"/></svg></span>
+        <span>所有更新</span>
+      </a>
+      <a href="/html/update.html?tab=3" class="u-nav-item {{if and (eq .Tab "3") (eq .SourceFilter "")}}hover{{end}}">
+        <span class="u-nav-ico"><svg viewBox="0 0 28 24" width="18" height="16"><polygon points="6,2 22,2 27,8 14,22 1,8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><polyline points="1,8 27,8" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+        <span>技术导航</span>
+      </a>
+      <a href="/html/update.html?tab=2" class="u-nav-item {{if eq .Tab "2"}}hover{{end}}">
+        <span class="u-nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12h8M12 8v8"/></svg></span>
+        <span>实用软件</span>
+      </a>
+      <a href="/html/update.html?tab=1" class="u-nav-item {{if and (eq .Tab "1") (eq .SourceFilter "")}}hover{{end}}">
+        <span class="u-nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="4" y="9" width="16" height="12" rx="2" fill="#fce7f3" stroke="#ec4899" stroke-width="1.8"/><path d="M12 9v12M4 9h16" stroke="#ec4899" stroke-width="1.8"/><path d="M12 9C10 9 7.5 7 8.5 5.2 9.5 3.5 12 6 12 9ZM12 9c2 0 4.5-2 3.5-3.8C14.5 3.5 12 6 12 9Z" stroke="#ec4899" stroke-width="1.6"/></svg></span>
+        <span>活动资讯网</span>
+      </a>
+      <a href="/html/update.html?tab=all&src=爱Q生活网" class="u-nav-item {{if eq .SourceFilter "爱Q生活网"}}hover{{end}}">
+        <span class="u-nav-ico"><img src="/favicon/3" alt="爱Q生活网" class="u-nav-ico-img"></span>
+        <span>爱Q生活网</span>
+      </a>
+      <a href="/html/update.html?tab=all&src=小刀娱乐网" class="u-nav-item {{if eq .SourceFilter "小刀娱乐网"}}hover{{end}}">
+        <span class="u-nav-ico"><img src="/favicon/8" alt="小刀娱乐网" class="u-nav-ico-img"></span>
+        <span>小刀娱乐网</span>
+      </a>
+      <a href="/html/update.html?tab=all&src=QQ业务乐园" class="u-nav-item {{if eq .SourceFilter "QQ业务乐园"}}hover{{end}}">
+        <span class="u-nav-ico"><img src="/favicon/12" alt="QQ业务乐园" class="u-nav-ico-img"></span>
+        <span>QQ业务乐园</span>
+      </a>
+      <a href="/html/update.html?tab=all&src=QQ技术网" class="u-nav-item {{if eq .SourceFilter "QQ技术网"}}hover{{end}}">
+        <span class="u-nav-ico"><img src="/favicon/4" alt="QQ技术网" class="u-nav-ico-img"></span>
+        <span>QQ技术网</span>
+      </a>
+      <a href="/html/update.html?tab=all&src=QQ资源网" class="u-nav-item {{if eq .SourceFilter "QQ资源网"}}hover{{end}}">
+        <span class="u-nav-ico"><img src="/favicon/5" alt="QQ资源网" class="u-nav-ico-img"></span>
+        <span>QQ资源网</span>
+      </a>
+      {{range .DynamicSources}}
+      <a href="/html/update.html?tab=all&src={{.Name}}" class="u-nav-item {{if eq $.SourceFilter .Name}}hover{{end}}">
+        <span class="u-nav-ico"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/></svg></span>
+        <span>{{.Name}}</span>
+      </a>
+      {{end}}
+    </aside>
+
+    <section class="update-main-col">
+      {{if ne .Tab "2"}}
+      <div class="update-crawl-bar">
+        <div class="update-crawl-status">
+          <span class="crawl-pulse-dot" aria-hidden="true"></span>
+          <span>自动采集监控中 · 已接入 <strong>{{.ActiveCrawlSources}}</strong> 个活跃资源站 · 当前展示 <strong>{{len .Articles}}</strong> 篇资源</span>
+        </div>
+        {{if .SourceFilter}}
+        <a href="/html/update.html?tab=all" class="update-crawl-clear">查看全部来源</a>
+        {{end}}
+      </div>
+      {{end}}
+      {{if eq .Tab "2"}}
+      <div class="soft-filter-bar">
+        <a href="/html/update.html?tab=2" class="soft-filter-pill {{if eq .SoftFilter ""}}active{{end}}">全部软件</a>
+        <a href="/html/update.html?tab=2&ch=local" class="soft-filter-pill {{if eq .SoftFilter "local"}}active{{end}}">站内软件</a>
+        <a href="/html/update.html?tab=2&ch=third" class="soft-filter-pill {{if eq .SoftFilter "third"}}active{{end}}">第三方软件</a>
+        {{range .CustomChannels}}
+        <a href="/html/update.html?tab=2&ch={{.Name}}" class="soft-filter-pill {{if eq $.SoftFilter .Name}}active{{end}}">{{.Name}}</a>
+        {{end}}
+      </div>
+      <div class="soft-table-grid">
+        {{range .Softwares}}
+        <div class="soft-detail-card">
+          <span class="soft-icon" style="background: {{.IconBg}};">{{softIcon .IconType}}</span>
+          <div class="soft-card-body">
+            <div class="soft-card-head">
+              <h3>{{.Name}} {{if .IsThirdParty}}<em class="u-auto-tag">第三方</em>{{end}}{{if .Channel}}<em class="u-auto-tag">{{.Channel}}</em>{{end}}</h3>
+              <span class="soft-ver">{{.Version}} · {{.Size}}</span>
+            </div>
+            <p>{{.Desc}}</p>
+            <div class="soft-card-foot">
+              <span>更新：{{.FullTime}}</span>
+              <a href="/html/update/2/{{.ID}}.html" class="u-browse-btn">浏览</a>
+            </div>
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{else}}
+      <div class="ulttile">
+        <span class="col-cat">栏目分类</span>
+        <span class="col-title">教程标题</span>
+        <span class="col-time">更新时间</span>
+        <span class="col-views">围观人数</span>
+        <span class="col-op">操作</span>
+      </div>
+      <ul class="updatelist">
+        {{range .Articles}}
+        <li>
+          <span class="col-cat">{{.SourceName}}</span>
+          <span class="col-title">
+            <font>{{.Badge}}</font>
+            {{if .AutoCrawled}}<span class="u-auto-tag">采集</span>{{end}}
+            {{if .ExternalURL}}
+            <a href="/html/update/{{.Kind}}/{{.ID}}.html" title="{{.Title}}">{{.Title}}</a>
+            {{else}}
+            <a href="/html/update/{{.Kind}}/{{.ID}}.html" title="{{.Title}}">{{.Title}}</a>
+            {{end}}
+          </span>
+          <span class="col-time {{if .IsNew}}is-today{{end}}">{{.FullTime}}</span>
+          <span class="col-views">{{.Views}}</span>
+          <span class="col-op">
+            <a href="/html/update/{{.Kind}}/{{.ID}}.html" class="u-browse-btn u-btn-view">浏览</a>
+            {{if .ExternalURL}}
+            <a href="/article-go/{{.ID}}" target="_blank" rel="noopener noreferrer" class="u-browse-btn u-btn-go">直达</a>
+            {{end}}
+          </span>
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+    </section>
+  </main>
+</div>
+{{end}}

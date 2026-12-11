@@ -1,0 +1,36 @@
+# 技术导航站（Pure Go 旗舰版）
+
+零第三方依赖的纯 Go 1.22 全栈网址导航、文章资源自动聚合与在线工具平台，内置完整管理后台，支持 Windows 本地运行与宝塔 Linux 一键部署。
+
+## 核心特性
+- **海量高权重导航库**：内置 `4,983` 个去重站点与 `33` 个分类，支持搜索引擎权重校准排序、7 列热门名录速达、分类多列瀑布流无限加载。
+- **平台真实 ICO 图标抓取**：支持三级图标探测缓存与后台一键批量预热。
+- **AIHOT 模式自动采集**：支持 `auto` 智能探测（RSS/Atom 优先，无则回退 HTML 每日更新列表）、GB18030/GBK 转码、关键词预筛与 SHA-256 指纹去重。
+- **站内原文复现与 Cloudflare R2 图床**：支持「浏览」站内防盗链/XSS 清洗镜像原文与「直达」原文链接，图片自动转存至 Cloudflare R2（纯标准库 AWS SigV4）或本地 `/media/`。
+- **27 款在线工具与响应式设计**：对齐 `daohangtx.com/html/tools.html` 全部 27 个工具及内嵌图标，支持 `<= 720px` 移动端适配与底部 5 Tab 导航。
+- **完备管理后台（`/admin`）**：默认账号 `admin` / 密码 `admin123`（登录后请及时修改），支持站点、分类、审核、文章软件、抓取监控、友链工具、页脚与 R2 全配置。
+
+## 本地运行与测试
+```powershell
+go test -v ./...
+go build -o daohangzhan.exe .
+.\daohangzhan.exe -addr 127.0.0.1:8080
+```
+
+## 备份与版本发布规范
+每次更新功能或修复 Bug 前都会先生成备份快照，完成后按类型生成新版本并打包宝塔安装包：
+- **仅创建全量备份**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\backup.ps1
+  ```
+- **发布更新版本（新增功能，Minor `+0.1.0`）**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Type feature -Message "功能更新说明"
+  ```
+- **发布修复版本（Bug 修复，Patch `+0.0.1`）**：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\release.ps1 -Type fix -Message "问题修复说明"
+  ```
+
+## 宝塔 Linux 部署
+通过 `scripts\release.ps1` 或 `scripts\pack_bt.go` 生成的 `dist\daohangzhan-<version>-bt-linux-amd64.zip` 可直接上传至宝塔面板，使用「网站 -> Go项目」运行，详见压缩包内 `部署说明-宝塔面板.md`。

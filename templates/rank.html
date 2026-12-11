@@ -1,0 +1,48 @@
+{{define "content"}}
+<section class="rank-hero">
+  <div class="container rank-hero-inner">
+    <div class="rank-hero-title-group">
+      <h1>网站实时点击擂台榜</h1>
+      <p>真实有效数据 算法更智能 优质网站看不停</p>
+    </div>
+    <ul class="rank-type-tabs">
+      <li><a href="/html/rank.html?type=today" class="{{if eq .RankMode "today"}}active{{end}}">实时当天</a></li>
+      <li><a href="/html/rank.html?type=month" class="{{if eq .RankMode "month"}}active{{end}}">本月榜单</a></li>
+      <li><a href="/html/rank.html?type=total" class="{{if eq .RankMode "total"}}active{{end}}">总榜巅峰</a></li>
+    </ul>
+  </div>
+</section>
+
+<main class="container rank-main">
+  <ul class="rank-board-list">
+    {{range $idx, $s := .RankedSites}}
+    {{$num := add $idx 1}}
+    <li class="rank-board-row">
+      <div class="rank-number">
+        {{if eq $num 1}}
+        <svg viewBox="0 0 36 28" width="34" height="26" aria-label="第1名"><path d="M3 22L6 8l7 6 5-10 5 10 7-6 3 14H3z" fill="#facc15"/><rect x="4" y="23" width="28" height="3" rx="1.5" fill="#eab308"/></svg>
+        {{else if eq $num 2}}
+        <svg viewBox="0 0 36 28" width="34" height="26" aria-label="第2名"><path d="M3 22L6 8l7 6 5-10 5 10 7-6 3 14H3z" fill="#cbd5e1"/><rect x="4" y="23" width="28" height="3" rx="1.5" fill="#94a3b8"/></svg>
+        {{else if eq $num 3}}
+        <svg viewBox="0 0 36 28" width="34" height="26" aria-label="第3名"><path d="M3 22L6 8l7 6 5-10 5 10 7-6 3 14H3z" fill="#f59e0b"/><rect x="4" y="23" width="28" height="3" rx="1.5" fill="#d97706"/></svg>
+        {{else}}
+        <span class="rank-digit">{{$num}}</span>
+        {{end}}
+      </div>
+      <a href="{{siteDetailURL $s}}" class="rank-weblogo">
+        <span class="cat-logo-ico-wrap"><img src="/favicon/{{$s.ID}}" alt="{{$s.Name}}" loading="lazy"></span>
+        <div class="cat-logo-text">
+          <strong>{{$s.Name}}</strong>
+          <small>{{hostOf $s.URL}}</small>
+        </div>
+      </a>
+      <p class="rank-intro">{{$s.Desc}}</p>
+      <div class="rank-click">
+        {{if eq $.RankMode "month"}}{{$s.MonthClicks}}人点击{{else if eq $.RankMode "total"}}{{$s.TotalClicks}}人点击{{else}}{{$s.TodayClicks}}人点击{{end}}
+      </div>
+      <a href="{{siteGoURL $s}}" target="_blank" rel="noopener noreferrer" class="rank-go">去看看</a>
+    </li>
+    {{end}}
+  </ul>
+</main>
+{{end}}

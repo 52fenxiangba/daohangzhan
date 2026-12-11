@@ -1,0 +1,1096 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{.Title}}</title>
+  <link rel="stylesheet" href="/static/css/admin.css">
+</head>
+<body class="admin-body">
+  <aside class="adm-sidebar">
+    <div class="adm-logo">
+      <span class="brand-dot"></span>
+      <div>
+        <strong>技术导航后台</strong>
+        <small>旗舰版控制台 · {{.AppVersion}}</small>
+      </div>
+    </div>
+    <nav class="adm-nav">
+      <a href="/admin" class="adm-nav-link {{if eq .Section "dashboard"}}active{{end}}">控制台概览</a>
+      <a href="/admin/sites" class="adm-nav-link {{if eq .Section "sites"}}active{{end}}">站点管理 ({{.Stats.SiteCount}})</a>
+      <a href="/admin/categories" class="adm-nav-link {{if eq .Section "categories"}}active{{end}}">分类管理 ({{.Stats.CategoryCount}})</a>
+      <a href="/admin/submissions" class="adm-nav-link {{if eq .Section "submissions"}}active{{end}}">
+        <span>收录审核</span>
+        {{if gt .PendingSubs 0}}<em class="adm-badge">{{.PendingSubs}}</em>{{end}}
+      </a>
+      <a href="/admin/content" class="adm-nav-link {{if eq .Section "content"}}active{{end}}">文章与软件</a>
+      <a href="/admin/crawler" class="adm-nav-link {{if eq .Section "crawler"}}active{{end}}">
+        <span>资源抓取监控</span>
+        <em class="adm-badge adm-badge-ok">{{.Stats.ActiveCrawlSources}}/{{.Stats.CrawlSourceCount}}</em>
+      </a>
+      <a href="/admin/links" class="adm-nav-link {{if eq .Section "links"}}active{{end}}">友链与工具</a>
+      <a href="/admin/feedbacks" class="adm-nav-link {{if eq .Section "feedbacks"}}active{{end}}">意见反馈 ({{.Stats.FeedbackCount}})</a>
+      <a href="/admin/settings" class="adm-nav-link {{if eq .Section "settings"}}active{{end}}">系统设置</a>
+    </nav>
+    <div class="adm-sidebar-foot">
+      <a href="/" target="_blank" class="adm-side-btn">访问前台首页</a>
+      <form method="post" action="/admin/logout">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button type="submit" class="adm-side-btn adm-side-logout">退出登录 ({{.AdminUser}})</button>
+      </form>
+    </div>
+  </aside>
+
+  <main class="adm-main">
+    <header class="adm-topbar">
+      <h1>{{.Title}}</h1>
+      <div class="adm-top-meta">当前管理员：<strong>{{.AdminUser}}</strong></div>
+    </header>
+
+    {{if .OKMsg}}<div class="adm-alert adm-alert-ok">{{.OKMsg}}</div>{{end}}
+    {{if .ErrMsg}}<div class="adm-alert adm-alert-err">{{.ErrMsg}}</div>{{end}}
+
+    {{if eq .Section "dashboard"}}
+    <section class="adm-kpi-grid">
+      <div class="adm-kpi-card"><span>收录站点总数</span><strong>{{.Stats.SiteCount}}</strong></div>
+      <div class="adm-kpi-card"><span>导航分类数</span><strong>{{.Stats.CategoryCount}}</strong></div>
+      <div class="adm-kpi-card"><span>待审收录申请</span><strong class="kpi-warn">{{.Stats.PendingSubs}}</strong></div>
+      <div class="adm-kpi-card"><span>今日全站点击</span><strong>{{.Stats.TodayClicks}}</strong></div>
+      <div class="adm-kpi-card"><span>累计总点击</span><strong>{{.Stats.TotalClicks}}</strong></div>
+      <div class="adm-kpi-card"><span>文章 / 软件</span><strong>{{.Stats.ArticleCount}} / {{.Stats.SoftwareCount}}</strong></div>
+      <div class="adm-kpi-card"><span>监控信源 / 自动采集</span><strong>{{.Stats.ActiveCrawlSources}} / {{.Stats.AutoArticleCount}}</strong></div>
+    </section>
+
+    <section class="adm-grid-2">
+      <div class="adm-panel">
+        <div class="adm-panel-head">
+          <h2>今日热门点击 Top 8</h2>
+          <a href="/admin/sites" class="adm-link">管理站点 →</a>
+        </div>
+        <table class="adm-table">
+          <thead><tr><th>站点名称</th><th>分类</th><th>今日点击</th><th>累计点击</th></tr></thead>
+          <tbody>
+            {{range .TopSites}}
+            <tr>
+              <td><a href="{{.URL}}" target="_blank">{{.Name}}</a></td>
+              <td>{{index $.CatNames .CategoryID}}</td>
+              <td>{{.TodayClicks}}</td>
+              <td>{{.TotalClicks}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="adm-panel">
+        <div class="adm-panel-head">
+          <h2>最新收录申请</h2>
+          <a href="/admin/submissions" class="adm-link">去审核 →</a>
+        </div>
+        {{if .Submissions}}
+        <table class="adm-table">
+          <thead><tr><th>站点名称</th><th>域名</th><th>状态</th></tr></thead>
+          <tbody>
+            {{range .Submissions}}
+            <tr>
+              <td>{{.Name}}</td>
+              <td class="adm-mono">{{.Link}}</td>
+              <td><span class="status-pill {{if eq .Status "已收录"}}st-ok{{else if eq .Status "已拒绝"}}st-err{{else}}st-wait{{end}}">{{.Status}}</span></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+        {{else}}
+        <p class="adm-empty">暂无前台提交的收录申请，可从前台「申请收录」提交测试。</p>
+        {{end}}
+      </div>
+    </section>
+
+    {{else if eq .Section "sites"}}
+    <section class="adm-panel">
+      <div class="adm-panel-head">
+        <h2>{{if .EditSite}}编辑站点：{{.EditSite.Name}}{{else}}新增收录站点{{end}}</h2>
+        {{if .EditSite}}<a href="/admin/sites" class="adm-btn adm-btn-ghost">取消编辑</a>{{end}}
+      </div>
+      <form method="post" action="/admin/sites/save" class="adm-form-grid">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="hidden" name="id" value="{{if .EditSite}}{{.EditSite.ID}}{{else}}0{{end}}">
+        <label>站点名称 *<input type="text" name="name" value="{{if .EditSite}}{{.EditSite.Name}}{{end}}" required></label>
+        <label>站点网址 (http/https) *<input type="text" id="siteUrlInput" name="url" value="{{if .EditSite}}{{.EditSite.URL}}{{end}}" placeholder="https://example.com/" required></label>
+        <label>所属分类
+          <select name="category_id">
+            {{range .Categories}}
+            <option value="{{.ID}}" {{if $.EditSite}}{{if eq $.EditSite.CategoryID .ID}}selected{{end}}{{end}}>{{.Name}}</option>
+            {{end}}
+          </select>
+        </label>
+        <label>首页展示区位
+          <select name="section">
+            <option value="normal" {{if .EditSite}}{{if eq .EditSite.Section "normal"}}selected{{end}}{{end}}>普通分类/榜单区</option>
+            <option value="top" {{if .EditSite}}{{if eq .EditSite.Section "top"}}selected{{end}}{{end}}>首页第一推荐区 (10站)</option>
+            <option value="featured" {{if .EditSite}}{{if eq .EditSite.Section "featured"}}selected{{end}}{{end}}>首页第二精选区 (15站)</option>
+            <option value="quick" {{if .EditSite}}{{if eq .EditSite.Section "quick"}}selected{{end}}{{end}}>热门名录速达区 (7列)</option>
+          </select>
+        </label>
+        <label>短字图标 (1-2字)<input type="text" name="icon_text" maxlength="4" value="{{if .EditSite}}{{.EditSite.IconText}}{{end}}" placeholder="留空自动取首字"></label>
+        <label>图标底色 (#HEX)<input type="text" name="icon_bg" value="{{if .EditSite}}{{.EditSite.IconBg}}{{else}}#20c4ab{{end}}"></label>
+        <label>高亮颜色
+          <select name="highlight">
+            <option value="">默认</option>
+            <option value="red" {{if .EditSite}}{{if eq .EditSite.Highlight "red"}}selected{{end}}{{end}}>醒目红</option>
+            <option value="pink" {{if .EditSite}}{{if eq .EditSite.Highlight "pink"}}selected{{end}}{{end}}>粉红</option>
+          </select>
+        </label>
+        <label>站长 QQ<input type="text" name="qq" value="{{if .EditSite}}{{.EditSite.QQ}}{{else}}6595504{{end}}"></label>
+        <div class="adm-span-2 adm-ico-field">
+          <span>平台真实 ICO 图标（留空自动抓取，或点击右侧实时获取并缓存）</span>
+          <div class="adm-ico-row">
+            <img id="siteIconPreview" src="{{if .EditSite}}/favicon/{{.EditSite.ID}}{{else}}data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='6' fill='%23e2e8f0'/%3E%3C/svg%3E{{end}}" alt="图标预览" class="adm-site-ico-preview">
+            <input type="text" id="siteIconUrlInput" name="icon_url" value="{{if .EditSite}}{{.EditSite.IconURL}}{{end}}" placeholder="留空自动探测目标站 /favicon.ico，也可填 /favicon-cache/... 或图片 URL">
+            <button type="button" id="fetchIcoBtn" class="adm-btn adm-btn-ghost">自动获取平台 ICO</button>
+          </div>
+          <small id="fetchIcoHint" class="adm-ico-hint"></small>
+        </div>
+        <label class="adm-span-2">副标题 / SEO 标题<input type="text" name="sub_title" value="{{if .EditSite}}{{.EditSite.SubTitle}}{{end}}"></label>
+        <label class="adm-span-2">站点简介<textarea name="desc" rows="2">{{if .EditSite}}{{.EditSite.Desc}}{{end}}</textarea></label>
+        <div class="adm-span-2 adm-form-actions">
+          <label class="adm-check"><input type="checkbox" name="show_icon_in_cat" value="1" {{if .EditSite}}{{if .EditSite.ShowIconInCat}}checked{{end}}{{end}}> 在首页分类索引中显示小图标</label>
+          <button type="submit" class="adm-btn adm-btn-primary">{{if .EditSite}}保存修改{{else}}立即添加站点{{end}}</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="adm-panel">
+      <div class="adm-panel-head">
+        <h2>站点列表 ({{len .Sites}})</h2>
+        <form method="get" action="/admin/sites" class="adm-filter-bar">
+          <select name="cat">
+            <option value="0">全部分类</option>
+            {{range .Categories}}
+            <option value="{{.ID}}" {{if eq $.FilterCat .ID}}selected{{end}}>{{.Name}}</option>
+            {{end}}
+          </select>
+          <select name="section">
+            <option value="">全部区位</option>
+            <option value="top" {{if eq .FilterSec "top"}}selected{{end}}>第一推荐区</option>
+            <option value="featured" {{if eq .FilterSec "featured"}}selected{{end}}>第二精选区</option>
+            <option value="quick" {{if eq .FilterSec "quick"}}selected{{end}}>热门名录速达</option>
+            <option value="normal" {{if eq .FilterSec "normal"}}selected{{end}}>普通分类</option>
+          </select>
+          <input type="search" name="q" value="{{.Query}}" placeholder="搜索名称或域名">
+          <button type="submit" class="adm-btn adm-btn-ghost">筛选</button>
+        </form>
+        <form method="post" action="/admin/sites/warmup-icons" class="adm-inline-form">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <button type="submit" class="adm-btn adm-btn-primary">批量预抓 ICO</button>
+        </form>
+      </div>
+      <div class="adm-url-sub" style="margin-bottom:10px;">共匹配 <strong>{{.TotalFiltered}}</strong> 个站点 · 第 <strong>{{.Page}} / {{.TotalPages}}</strong> 页（每页 80 条）</div>
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead><tr><th>ID</th><th>站点</th><th>分类</th><th>区位</th><th>今日/总点击</th><th>操作</th></tr></thead>
+          <tbody>
+            {{range .Sites}}
+            <tr>
+              <td>#{{.ID}}</td>
+              <td>
+                <div class="adm-site-cell">
+                  <img src="/favicon/{{.ID}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy">
+                  <div>
+                    <strong>{{.Name}}</strong>
+                    <div class="adm-sub-url">{{.URL}}</div>
+                  </div>
+                </div>
+              </td>
+              <td>{{index $.CatNames .CategoryID}}</td>
+              <td><span class="sec-tag sec-{{.Section}}">{{.Section}}</span></td>
+              <td>{{.TodayClicks}} / {{.TotalClicks}}</td>
+              <td class="adm-ops">
+                <a href="/admin/sites?edit={{.ID}}" class="adm-btn-xs">编辑</a>
+                <form method="post" action="/admin/sites/refresh-icon" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="adm-btn-xs">抓ICO</button>
+                </form>
+                <form method="post" action="/admin/sites/delete" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+                </form>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{if gt .TotalPages 1}}
+      <div class="adm-inline-actions" style="justify-content:center; margin-top:16px;">
+        {{if gt .Page 1}}
+        <a href="/admin/sites?cat={{.FilterCat}}&section={{.FilterSec}}&q={{.Query}}&page={{add .Page -1}}" class="adm-btn">上一页</a>
+        {{end}}
+        <span class="adm-url-sub">第 {{.Page}} / {{.TotalPages}} 页</span>
+        {{if lt .Page .TotalPages}}
+        <a href="/admin/sites?cat={{.FilterCat}}&section={{.FilterSec}}&q={{.Query}}&page={{add .Page 1}}" class="adm-btn">下一页</a>
+        {{end}}
+      </div>
+      {{end}}
+    </section>
+
+    {{else if eq .Section "categories"}}
+    <section class="adm-panel">
+      <h2>新增分类</h2>
+      <form method="post" action="/admin/categories/save" class="adm-inline-row">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="text" name="name" placeholder="输入新分类名称（如：AI效率）" required>
+        <button type="submit" class="adm-btn adm-btn-primary">添加分类</button>
+      </form>
+    </section>
+    <section class="adm-panel">
+      <h2>全部分类 ({{len .Categories}})</h2>
+      <table class="adm-table">
+        <thead><tr><th>ID</th><th>分类名称（可改名保存）</th><th>包含站点数</th><th>操作</th></tr></thead>
+        <tbody>
+          {{range .Categories}}
+          <tr>
+            <td>#{{.ID}}</td>
+            <td>
+              <form method="post" action="/admin/categories/save" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="text" name="name" value="{{.Name}}" class="adm-input-sm">
+                <button type="submit" class="adm-btn-xs">改名</button>
+              </form>
+            </td>
+            <td>{{index $.CatCounts .ID}} 站</td>
+            <td>
+              <form method="post" action="/admin/categories/delete" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </section>
+
+    {{else if eq .Section "submissions"}}
+    <section class="adm-panel">
+      <h2>收录申请审核队列</h2>
+      {{if .Submissions}}
+      <div class="adm-table-wrap">
+        <table class="adm-table">
+          <thead><tr><th>ID</th><th>网站名称</th><th>提交域名</th><th>站长留言</th><th>提交时间</th><th>状态</th><th>审核操作</th></tr></thead>
+          <tbody>
+            {{range .Submissions}}
+            <tr>
+              <td>#{{.ID}}</td>
+              <td><strong>{{.Name}}</strong></td>
+              <td><a href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{.Link}}</a></td>
+              <td>{{.Remark}}</td>
+              <td>{{.CreatedAt}}</td>
+              <td><span class="status-pill {{if eq .Status "已收录"}}st-ok{{else if eq .Status "已拒绝"}}st-err{{else}}st-wait{{end}}">{{.Status}}</span></td>
+              <td class="adm-ops">
+                {{if eq .Status "待审核"}}
+                <form method="post" action="/admin/submissions/approve" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <select name="category_id" class="adm-select-xs">
+                    {{range $.Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+                  </select>
+                  <select name="section" class="adm-select-xs">
+                    <option value="normal">普通分类</option>
+                    <option value="top">第一推荐区</option>
+                    <option value="featured">第二精选区</option>
+                  </select>
+                  <button type="submit" class="adm-btn-xs adm-btn-ok">一键收录</button>
+                </form>
+                <form method="post" action="/admin/submissions/reject" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="adm-btn-xs adm-btn-warn">拒绝</button>
+                </form>
+                {{end}}
+                <form method="post" action="/admin/submissions/delete" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+                </form>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <p class="adm-empty">当前没有收录申请记录。</p>
+      {{end}}
+    </section>
+
+    {{else if eq .Section "content"}}
+    <section class="adm-panel">
+      <h2>站内目录 / 第三方目录管理 ({{len .ResourceChannels}})</h2>
+      <form method="post" action="/admin/channels/save" class="adm-form-grid">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label>目录名称 *<input type="text" name="name" placeholder="如：站内专题 / 开源周报 / 效率软件" required></label>
+        <label>所属栏目
+          <select name="scope">
+            <option value="article">文章资源目录</option>
+            <option value="software">实用软件目录</option>
+          </select>
+        </label>
+        <label>来源模式
+          <select name="mode">
+            <option value="local">站内目录（原创/本地内容）</option>
+            <option value="third_party">第三方目录（可填采集网址）</option>
+          </select>
+        </label>
+        <label>徽标文字<input type="text" name="badge" placeholder="留空默认同目录名"></label>
+        <label class="adm-span-2">第三方采集 URL（选填：第三方文章目录填写后自动加入抓取监控）
+          <input type="url" name="source_url" placeholder="https://example.com/feed.xml">
+        </label>
+        <div class="adm-form-actions">
+          <button type="submit" class="adm-btn adm-btn-primary">添加目录</button>
+        </div>
+      </form>
+      {{if .ResourceChannels}}
+      <table class="adm-table" style="margin-top:14px;">
+        <thead><tr><th>ID</th><th>目录名称</th><th>所属栏目</th><th>模式</th><th>采集源地址</th><th>操作</th></tr></thead>
+        <tbody>
+          {{range .ResourceChannels}}
+          <tr>
+            <td>#{{.ID}}</td>
+            <td><strong>{{.Name}}</strong> <span class="sec-tag">{{.Badge}}</span></td>
+            <td>{{if eq .Scope "software"}}实用软件{{else}}文章资源{{end}}</td>
+            <td>{{if eq .Mode "third_party"}}<span class="status-pill st-wait">第三方目录</span>{{else}}<span class="status-pill st-ok">站内目录</span>{{end}}</td>
+            <td class="adm-mono adm-url-sub">{{if .SourceURL}}{{.SourceURL}}{{else}}-{{end}}</td>
+            <td>
+              <form method="post" action="/admin/channels/delete" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      {{end}}
+    </section>
+
+    <section class="adm-grid-2">
+      <div class="adm-panel">
+        <h2>发布文章 / 资源线报</h2>
+        <form method="post" action="/admin/articles/save" class="adm-form-stack">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <label>类型
+            <select name="kind">
+              <option value="3">资源更新线报（技术导航默认只读此项站内文章）</option>
+              <option value="1">新鲜趣事图文（首页右栏）</option>
+            </select>
+          </label>
+          <label>栏目来源（填「技术导航」或自定义站内目录名）<input type="text" name="source_name" value="技术导航"></label>
+          <label>标签（如：技术导航 / 站内原创 / 第三方）<input type="text" name="badge" value="技术导航"></label>
+          <label>文章标题 *<input type="text" name="title" required></label>
+          <label>导读摘要<input type="text" name="summary"></label>
+          <label>正文内容<textarea name="content" rows="4"></textarea></label>
+          <button type="submit" class="adm-btn adm-btn-primary">发布文章</button>
+        </form>
+      </div>
+      <div class="adm-panel">
+        <h2>发布实用软件</h2>
+        <form method="post" action="/admin/softwares/save" class="adm-form-stack">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <label>软件名称 *<input type="text" name="name" required></label>
+          <div class="adm-inline-pair">
+            <label style="flex:1;">软件模式
+              <select name="is_third_party">
+                <option value="0">站内推荐软件</option>
+                <option value="1">第三方软件</option>
+              </select>
+            </label>
+            <label style="flex:1;">所属软件目录（选填）<input type="text" name="channel" placeholder="如：效率工具 / 第三方精选"></label>
+          </div>
+          <div class="adm-inline-pair">
+            <label style="flex:1;">版本号<input type="text" name="version" placeholder="v1.0.0"></label>
+            <label style="flex:1;">安装包大小<input type="text" name="size" placeholder="45.2 MB"></label>
+          </div>
+          <label>官方下载地址 *<input type="text" name="download_url" placeholder="https://..." required></label>
+          <label>原文/来源地址（第三方软件选填）<input type="url" name="external_url" placeholder="https://..."></label>
+          <label>图标颜色 (#HEX)<input type="text" name="icon_bg" value="#20c4ab"></label>
+          <label>软件简介<textarea name="desc" rows="3"></textarea></label>
+          <button type="submit" class="adm-btn adm-btn-primary">添加软件</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="adm-panel">
+      <h2>已发布文章 ({{len .Articles}})</h2>
+      <table class="adm-table">
+        <thead><tr><th>ID</th><th>来源</th><th>标题</th><th>日期</th><th>操作</th></tr></thead>
+        <tbody>
+          {{range .Articles}}
+          <tr>
+            <td>#{{.ID}}</td>
+            <td>{{.SourceName}} [{{.Badge}}]</td>
+            <td>{{.Title}}</td>
+            <td>{{.FullTime}}</td>
+            <td>
+              <form method="post" action="/admin/articles/delete" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="adm-panel">
+      <h2>实用软件列表 ({{len .Softwares}})</h2>
+      <table class="adm-table">
+        <thead><tr><th>ID</th><th>软件名称</th><th>版本 / 大小</th><th>更新日期</th><th>操作</th></tr></thead>
+        <tbody>
+          {{range .Softwares}}
+          <tr>
+            <td>#{{.ID}}</td>
+            <td>{{.Name}}</td>
+            <td>{{.Version}} · {{.Size}}</td>
+            <td>{{.Date}}</td>
+            <td>
+              <form method="post" action="/admin/softwares/delete" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </section>
+
+    {{else if eq .Section "crawler"}}
+    <section class="adm-kpi-grid adm-kpi-4">
+      <div class="adm-kpi-card"><span>配置资源站点</span><strong>{{.Stats.CrawlSourceCount}}</strong></div>
+      <div class="adm-kpi-card"><span>启用自动监控</span><strong style="color:#059669;">{{.Stats.ActiveCrawlSources}}</strong></div>
+      <div class="adm-kpi-card"><span>累计自动采集文章</span><strong>{{.Stats.AutoArticleCount}}</strong></div>
+      <div class="adm-kpi-card"><span>抓取异常信源</span><strong class="kpi-warn">{{.Stats.FailedCrawlSources}}</strong></div>
+    </section>
+
+    <section class="adm-panel">
+      <div class="adm-panel-head">
+        <h2>{{if .EditSource}}编辑资源抓取站点 #{{.EditSource.ID}}{{else}}添加资源抓取站点（AIHOT 监控模式）{{end}}</h2>
+        <div class="adm-inline-actions">
+          {{if .EditSource}}<a href="/admin/crawler" class="adm-btn">取消编辑</a>{{end}}
+          <form method="post" action="/admin/crawler/run-all" class="adm-inline-form">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <button type="submit" class="adm-btn adm-btn-primary">一键抓取全部启用信源</button>
+          </form>
+        </div>
+      </div>
+
+      <form method="post" action="/admin/crawler/sources/save" class="adm-form-grid" id="crawlerSourceForm">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="hidden" name="id" value="{{if .EditSource}}{{.EditSource.ID}}{{else}}0{{end}}">
+
+        <label>资源站点名称 *
+          <input type="text" name="name" value="{{if .EditSource}}{{.EditSource.Name}}{{end}}" placeholder="例如：阮一峰技术周刊 / 爱Q生活网" required>
+        </label>
+
+        <label>抓取适配模式 *
+          <select name="kind" id="crawlKindSelect">
+            <option value="auto" {{if or (not .EditSource) (eq .EditSource.Kind "auto")}}selected{{end}}>智能探测：优先 RSS，无则自动 HTML 抓取（推荐）</option>
+            <option value="rss" {{if and .EditSource (eq .EditSource.Kind "rss")}}selected{{end}}>仅 RSS / Atom 订阅</option>
+            <option value="web_list" {{if and .EditSource (eq .EditSource.Kind "web_list")}}selected{{end}}>仅 HTML 列表样式抓取</option>
+            <option value="json_list" {{if and .EditSource (eq .EditSource.Kind "json_list")}}selected{{end}}>JSON 接口列表 (API)</option>
+          </select>
+        </label>
+
+        <label>归入文章栏目
+          <select name="target_kind">
+            <option value="3" {{if or (not .EditSource) (eq .EditSource.TargetKind 3)}}selected{{end}}>资源更新线报（首页左栏）</option>
+            <option value="1" {{if and .EditSource (eq .EditSource.TargetKind 1)}}selected{{end}}>活动资讯 / 趣事（首页右栏）</option>
+          </select>
+        </label>
+
+        <label class="adm-span-2">抓取地址 URL (支持 RSS/Atom/网页/JSON API) *
+          <input type="url" name="url" id="crawlUrlInput" value="{{if .EditSource}}{{.EditSource.URL}}{{end}}" placeholder="https://example.com/feed.xml" required>
+        </label>
+
+        <label>文章标签徽标
+          <input type="text" name="badge" value="{{if .EditSource}}{{.EditSource.Badge}}{{else}}第三方{{end}}" placeholder="如：技术周刊 / AIHOT / 第三方">
+        </label>
+
+        <label>监控巡检间隔 (分钟)
+          <input type="number" name="interval_min" min="5" max="1440" value="{{if .EditSource}}{{.EditSource.IntervalMin}}{{else}}30{{end}}">
+        </label>
+
+        <label>单次最大入库条数
+          <input type="number" name="max_items" min="1" max="50" value="{{if .EditSource}}{{.EditSource.MaxItems}}{{else}}15{{end}}">
+        </label>
+
+        <label>是否开启定时监控
+          <select name="enabled">
+            <option value="1" {{if or (not .EditSource) .EditSource.Enabled}}selected{{end}}>启用自动定时监控</option>
+            <option value="0" {{if and .EditSource (not .EditSource.Enabled)}}selected{{end}}>仅手动试抓（暂停定时）</option>
+          </select>
+        </label>
+
+        <label>包含关键词预筛 (逗号分隔，留空全收)
+          <input type="text" name="include_keywords" value="{{if .EditSource}}{{.EditSource.IncludeKeywords}}{{end}}" placeholder="例如：AI,开源,Go,优惠">
+        </label>
+
+        <label>排除关键词过滤 (逗号分隔)
+          <input type="text" name="exclude_keywords" value="{{if .EditSource}}{{.EditSource.ExcludeKeywords}}{{end}}" placeholder="例如：广告,招聘,抽奖已结束">
+        </label>
+
+        <label class="adm-web-field">HTML 区块/样式定位（选填）
+          <input type="text" name="html_selector" value="{{if .EditSource}}{{.EditSource.HTMLSelector}}{{end}}" placeholder="如 class=&quot;news-list&quot; 或 id=&quot;list&quot;，留空全页智能提取">
+        </label>
+
+        <label class="adm-web-field">网页链接正则/特征（选填）
+          <input type="text" name="link_pattern" value="{{if .EditSource}}{{.EditSource.LinkPattern}}{{end}}" placeholder="例如：/activity/|/post/|\.html$">
+        </label>
+
+        <label class="adm-web-field">每日更新过滤
+          <select name="daily_only">
+            <option value="1" {{if and .EditSource .EditSource.DailyOnly}}selected{{end}}>仅抓近期每日更新（近48小时，无日期列表全收）</option>
+            <option value="0" {{if or (not .EditSource) (not .EditSource.DailyOnly)}}selected{{end}}>不限日期（按列表最新排序提取）</option>
+          </select>
+        </label>
+
+        <label class="adm-json-field">JSON 列表路径 (如 hits / data.items)
+          <input type="text" name="json_items_path" value="{{if .EditSource}}{{.EditSource.JSONItemsPath}}{{end}}" placeholder="留空自动探测 items/hits/data">
+        </label>
+
+        <label class="adm-json-field">JSON 标题字段名
+          <input type="text" name="json_title_field" value="{{if .EditSource}}{{.EditSource.JSONTitleField}}{{end}}" placeholder="默认 title / name">
+        </label>
+
+        <label class="adm-json-field">JSON 链接与摘要字段 (链接/摘要)
+          <div class="adm-inline-pair">
+            <input type="text" name="json_link_field" value="{{if .EditSource}}{{.EditSource.JSONLinkField}}{{end}}" placeholder="链接字段(url/link)">
+            <input type="text" name="json_summary_field" value="{{if .EditSource}}{{.EditSource.JSONSummaryField}}{{end}}" placeholder="摘要字段(summary)">
+          </div>
+        </label>
+
+        <div class="adm-form-actions">
+          <button type="button" class="adm-btn" id="crawlPreviewBtn">预览试抓（Dry-run 不入库）</button>
+          <button type="submit" class="adm-btn adm-btn-primary">{{if .EditSource}}更新资源站点{{else}}保存资源站点{{end}}</button>
+        </div>
+      </form>
+
+      <div id="crawlPreviewPanel" class="adm-preview-panel" style="display:none;">
+        <div class="adm-preview-head">
+          <strong id="crawlPreviewSummary">试抓结果预览</strong>
+          <button type="button" class="adm-btn-xs" id="crawlPreviewClose">收起</button>
+        </div>
+        <div id="crawlPreviewBody"></div>
+      </div>
+    </section>
+
+    <section class="adm-panel">
+      <h2>资源站点监控列表 ({{len .CrawlSources}})</h2>
+      {{if .CrawlSources}}
+      <table class="adm-table">
+        <thead>
+          <tr><th>ID</th><th>站点与抓取地址</th><th>模式 / 周期</th><th>健康状态</th><th>抓取统计</th><th>操作</th></tr>
+        </thead>
+        <tbody>
+          {{range .CrawlSources}}
+          <tr>
+            <td>#{{.ID}}</td>
+            <td>
+              <strong>{{.Name}}</strong> <span class="sec-tag">{{.Badge}}</span>
+              <div class="adm-mono adm-url-sub">{{.URL}}</div>
+              {{if or .IncludeKeywords .ExcludeKeywords}}
+              <div class="adm-kw-sub">{{if .IncludeKeywords}}含: {{.IncludeKeywords}} {{end}}{{if .ExcludeKeywords}}排: {{.ExcludeKeywords}}{{end}}</div>
+              {{end}}
+            </td>
+            <td>
+              <span class="sec-tag {{if eq .Kind "rss"}}sec-top{{else if eq .Kind "json_list"}}sec-featured{{end}}">{{.Kind}}</span>
+              {{if .DetectedMode}}<span class="sec-tag sec-top">{{.DetectedMode}}</span>{{end}}
+              <div class="adm-url-sub">每 {{.IntervalMin}} 分钟 · 上限 {{.MaxItems}} 条</div>
+            </td>
+            <td>
+              {{if not .Enabled}}
+                <span class="status-pill st-mute">已暂停</span>
+              {{else if eq .LastStatus "正常"}}
+                <span class="status-pill st-ok">监控正常</span>
+              {{else if eq .LastStatus "异常"}}
+                <span class="status-pill st-err">抓取异常 ({{.ConsecutiveFails}})</span>
+              {{else}}
+                <span class="status-pill st-wait">等待首抓</span>
+              {{end}}
+              {{if .LastError}}<div class="adm-err-sub" title="{{.LastError}}">{{.LastError}}</div>{{end}}
+            </td>
+            <td>
+              <div>最近: 抓 {{.LastFetched}} / 增 {{.LastAdded}}</div>
+              <div class="adm-url-sub">累计入库 {{.TotalAdded}} · {{if .LastCrawlAt}}{{.LastCrawlAt}}{{else}}尚未运行{{end}}</div>
+            </td>
+            <td>
+              <div class="adm-inline-actions">
+                <form method="post" action="/admin/crawler/sources/run" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="adm-btn-xs adm-btn-ok">立即抓取</button>
+                </form>
+                <form method="post" action="/admin/crawler/sources/toggle" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="adm-btn-xs">{{if .Enabled}}暂停{{else}}启用{{end}}</button>
+                </form>
+                <a href="/admin/crawler?edit={{.ID}}" class="adm-btn-xs">编辑</a>
+                <form method="post" action="/admin/crawler/sources/delete" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <p class="adm-empty">尚未配置自动抓取信源，请在上方表单添加。</p>
+      {{end}}
+    </section>
+
+    <section class="adm-panel">
+      <h2>最近抓取监控日志 ({{len .CrawlLogs}})</h2>
+      {{if .CrawlLogs}}
+      <table class="adm-table">
+        <thead><tr><th>时间</th><th>触发</th><th>信源</th><th>状态</th><th>结果</th><th>耗时</th><th>详情</th></tr></thead>
+        <tbody>
+          {{range .CrawlLogs}}
+          <tr>
+            <td>{{.Time}}</td>
+            <td>{{.Trigger}}</td>
+            <td>{{.SourceName}} ({{.Kind}})</td>
+            <td><span class="status-pill {{if eq .Status "正常"}}st-ok{{else}}st-err{{end}}">{{.Status}}</span></td>
+            <td>抓 {{.Fetched}} / 增 {{.Added}} / 跳过 {{.Skipped}}</td>
+            <td>{{.DurationMs}} ms</td>
+            <td class="adm-url-sub">{{.Message}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <p class="adm-empty">暂无抓取日志记录，可点击上方信源的「立即抓取」或「一键抓取全部启用信源」开始采集。</p>
+      {{end}}
+    </section>
+
+    {{else if eq .Section "links"}}
+    <section class="adm-panel">
+      <h2>友情链接管理</h2>
+      <form method="post" action="/admin/links/save" class="adm-inline-row">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="text" name="name" placeholder="友链名称" required>
+        <input type="text" name="url" placeholder="https://example.com/" required>
+        <button type="submit" class="adm-btn adm-btn-primary">添加友链</button>
+      </form>
+      <table class="adm-table" style="margin-top:14px;">
+        <thead><tr><th>ID</th><th>名称</th><th>链接</th><th>操作</th></tr></thead>
+        <tbody>
+          {{range .FriendLinks}}
+          <tr>
+            <td>#{{.ID}}</td>
+            <td>{{.Name}}</td>
+            <td>{{.URL}}</td>
+            <td>
+              <form method="post" action="/admin/links/delete" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="adm-panel">
+      <h2>在线工具管理 ({{len .Tools}})</h2>
+      <form method="post" action="/admin/tools/save" class="adm-inline-row" style="flex-wrap:wrap;">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="text" name="name" placeholder="工具名称 *" style="max-width:160px;" required>
+        <input type="text" name="short_name" placeholder="简称(首页4字)" style="max-width:120px;">
+        <input type="url" name="url" placeholder="目标链接 https://... *" style="min-width:220px;" required>
+        <input type="text" name="icon_url" placeholder="图标地址(选填,留空自动抓ICO)" style="min-width:190px;">
+        <input type="text" name="desc" placeholder="工具简介" style="min-width:220px;">
+        <button type="submit" class="adm-btn adm-btn-primary">添加在线工具</button>
+      </form>
+      <table class="adm-table" style="margin-top:14px;">
+        <thead><tr><th>标识</th><th>名称 / 目标链接 / 简介</th><th>操作</th></tr></thead>
+        <tbody>
+          {{range .Tools}}
+          <tr>
+            <td><code>{{.ID}}</code></td>
+            <td>
+              <form method="post" action="/admin/tools/save" class="adm-inline-row" style="flex-wrap:wrap;">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="text" name="name" value="{{.Name}}" style="max-width:140px;" required>
+                <input type="text" name="short_name" value="{{.ShortName}}" style="max-width:96px;">
+                <input type="url" name="url" value="{{.URL}}" style="min-width:210px;" required>
+                <input type="text" name="icon_url" value="{{.IconURL}}" style="max-width:180px;">
+                <input type="text" name="desc" value="{{.Desc}}" style="min-width:200px;">
+                <button type="submit" class="adm-btn-xs">保存</button>
+              </form>
+            </td>
+            <td>
+              <form method="post" action="/admin/tools/delete" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </section>
+
+    {{else if eq .Section "feedbacks"}}
+    <section class="adm-panel">
+      <h2>用户意见反馈 ({{len .Feedbacks}})</h2>
+      {{if .Feedbacks}}
+      <table class="adm-table">
+        <thead><tr><th>ID</th><th>联系方式</th><th>反馈内容</th><th>提交时间</th><th>操作</th></tr></thead>
+        <tbody>
+          {{range .Feedbacks}}
+          <tr>
+            <td>#{{.ID}}</td>
+            <td>{{.Contact}}</td>
+            <td>{{.Content}}</td>
+            <td>{{.CreatedAt}}</td>
+            <td>
+              <form method="post" action="/admin/feedbacks/delete" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <p class="adm-empty">暂无意见反馈记录。</p>
+      {{end}}
+    </section>
+
+    {{else if eq .Section "settings"}}
+    <section class="adm-grid-2">
+      <div class="adm-panel">
+        <h2>全站 SEO 与基础信息设置</h2>
+        <form method="post" action="/admin/settings/save" class="adm-form-stack">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <label>网站标题 (title)<input type="text" name="site_title" value="{{.Settings.SiteTitle}}" required></label>
+          <label>Meta 关键词 (keywords)<input type="text" name="keywords" value="{{.Settings.Keywords}}"></label>
+          <label>Meta 描述 (description)<textarea name="description" rows="3">{{.Settings.Description}}</textarea></label>
+          <label>站长联系 QQ<input type="text" name="contact_qq" value="{{.Settings.ContactQQ}}"></label>
+          <input type="hidden" name="copyright" value="{{.Settings.Copyright}}">
+          <input type="hidden" name="icp" value="{{.Settings.ICP}}">
+          <button type="submit" class="adm-btn adm-btn-primary">保存 SEO 配置</button>
+        </form>
+      </div>
+      <div class="adm-panel">
+        <h2>修改管理员密码</h2>
+        <form method="post" action="/admin/settings/password" class="adm-form-stack">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <label>原密码<input type="password" name="old_password" required></label>
+          <label>新密码（至少 6 位）<input type="password" name="new_password" minlength="6" required></label>
+          <button type="submit" class="adm-btn adm-btn-warn">更新登录密码</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="adm-panel">
+      <div class="adm-panel-head">
+        <h2>底部页脚全面管理</h2>
+        <button type="button" class="adm-btn" id="addFooterLinkBtn">+ 添加底部链接</button>
+      </div>
+      <form method="post" action="/admin/settings/footer" class="adm-form-stack" id="footerEditForm">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <div class="adm-form-grid">
+          <label>页脚版权文字<input type="text" name="copyright" value="{{.Settings.Copyright}}"></label>
+          <label>ICP 备案号<input type="text" name="icp" value="{{.Settings.ICP}}"></label>
+          <label>ICP 备案跳转网址（选填）<input type="url" name="icp_url" value="{{.Settings.ICPURL}}" placeholder="https://beian.miit.gov.cn/"></label>
+          <label class="adm-span-2">底部免责声明文字<input type="text" name="footer_disclaimer" value="{{.Settings.FooterDisclaimer}}"></label>
+        </div>
+        <h3 style="margin:8px 0 4px;font-size:14px;">底部导航链接</h3>
+        <table class="adm-table">
+          <thead><tr><th>链接名称</th><th>跳转路径或网址</th><th>新窗口打开</th><th>操作</th></tr></thead>
+          <tbody id="footerLinksBody">
+            {{range .Settings.FooterLinks}}
+            <tr>
+              <td><input type="text" name="footer_name" value="{{.Name}}" class="adm-input-sm" required></td>
+              <td><input type="text" name="footer_url" value="{{.URL}}" class="adm-input-sm" style="width:100%;" required></td>
+              <td>
+                <select name="footer_newtab" class="adm-select-xs">
+                  <option value="0" {{if not .NewTab}}selected{{end}}>当前页</option>
+                  <option value="1" {{if .NewTab}}selected{{end}}>新窗口</option>
+                </select>
+              </td>
+              <td><button type="button" class="adm-btn-xs adm-btn-danger adm-del-footer-row">删除</button></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+        <div><button type="submit" class="adm-btn adm-btn-primary">保存底部页脚配置</button></div>
+      </form>
+    </section>
+
+    <section class="adm-panel">
+      <h2>Cloudflare R2 对象存储与图片自动上传接口</h2>
+      <p class="adm-url-sub" style="max-width:none;margin-bottom:12px;">
+        第三方文章站内浏览时会自动抓取原文配图并上传至此 R2 存储桶（未启用 R2 时自动降级至本机 <code>/media/</code>）。<br>
+        专用上传/转存接口：<code>POST /admin/api/r2/upload</code>（支持后台 Cookie+CSRF 或 <code>Authorization: Bearer &lt;APIToken&gt;</code>，参数：<code>file</code> 或 <code>image_url</code>）。
+      </p>
+      <form method="post" action="/admin/settings/r2" class="adm-form-grid" id="r2ConfigForm">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label>启用 Cloudflare R2 上传
+          <select name="r2_enabled">
+            <option value="0" {{if not .Settings.R2.Enabled}}selected{{end}}>关闭（使用本地 /media/ 缓存）</option>
+            <option value="1" {{if .Settings.R2.Enabled}}selected{{end}}>启用自动上传至 Cloudflare R2</option>
+          </select>
+        </label>
+        <label>Account ID<input type="text" name="account_id" value="{{.Settings.R2.AccountID}}" placeholder="Cloudflare Account ID"></label>
+        <label>自定义 S3 Endpoint（选填）<input type="url" name="endpoint" value="{{.Settings.R2.Endpoint}}" placeholder="留空自动按 Account ID 组装"></label>
+        <label>Bucket 存储桶名称<input type="text" name="bucket" value="{{.Settings.R2.Bucket}}" placeholder="my-nav-bucket"></label>
+        <label>Access Key ID<input type="text" name="access_key_id" value="{{.Settings.R2.AccessKeyID}}" placeholder="R2 S3 Access Key ID"></label>
+        <label>Secret Access Key<input type="password" name="secret_access_key" value="" placeholder="{{if .R2HasSecret}}已保存密钥（留空保持不变）{{else}}输入 R2 Secret Access Key{{end}}"></label>
+        <label>公网访问域名 (PublicBaseURL)<input type="url" name="public_base_url" value="{{.Settings.R2.PublicBaseURL}}" placeholder="https://img.yourdomain.com"></label>
+        <label>对象路径前缀 (KeyPrefix)<input type="text" name="key_prefix" value="{{if .Settings.R2.KeyPrefix}}{{.Settings.R2.KeyPrefix}}{{else}}nav-media{{end}}"></label>
+        <label>外部调用 API Token（选填）<input type="text" name="api_token" value="{{.Settings.R2.APIToken}}" placeholder="供外部脚本 Bearer 鉴权调用上传接口"></label>
+        <div class="adm-form-actions">
+          <button type="submit" class="adm-btn adm-btn-primary">保存 R2 配置</button>
+        </div>
+      </form>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px dashed #e2e8f0;">
+        <div class="adm-inline-row">
+          <input type="url" id="r2TestImgUrl" placeholder="输入远程图片 URL 测试转存至 R2/本地（如 https://www.baidu.com/img/flexible/logo/pc/result.png）">
+          <button type="button" class="adm-btn" id="r2TestUploadBtn">测试上传/转存接口</button>
+        </div>
+        <div id="r2TestUploadHint" class="adm-ico-hint" style="margin-top:6px;"></div>
+      </div>
+    </section>
+    {{end}}
+  </main>
+
+  <script>
+  (function () {
+    var btn = document.getElementById("fetchIcoBtn");
+    if (!btn) return;
+    var urlInput = document.getElementById("siteUrlInput");
+    var iconInput = document.getElementById("siteIconUrlInput");
+    var preview = document.getElementById("siteIconPreview");
+    var hint = document.getElementById("fetchIcoHint");
+    var form = btn.closest("form");
+    var csrf = form ? form.querySelector('input[name="csrf_token"]').value : "";
+
+    btn.addEventListener("click", function () {
+      var target = (urlInput.value || "").trim();
+      if (!target) {
+        hint.textContent = "请先填写站点网址";
+        hint.style.color = "#dc2626";
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = "抓取中...";
+      hint.textContent = "正在探测目标平台 /favicon.ico 与页面图标...";
+      hint.style.color = "#64748b";
+
+      var body = new URLSearchParams();
+      body.set("csrf_token", csrf);
+      body.set("url", target);
+
+      fetch("/admin/api/fetch-favicon", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: body.toString()
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d.ok) {
+            iconInput.value = d.icon_url;
+            preview.src = d.icon_url + "?t=" + Date.now();
+            hint.textContent = "获取成功（来源：" + d.source + "）";
+            hint.style.color = "#059669";
+          } else {
+            hint.textContent = "获取失败：" + (d.error || "未知错误");
+            hint.style.color = "#dc2626";
+          }
+        })
+        .catch(function () {
+          hint.textContent = "请求异常，请检查网络";
+          hint.style.color = "#dc2626";
+        })
+        .finally(function () {
+          btn.disabled = false;
+          btn.textContent = "自动获取平台 ICO";
+        });
+    });
+  })();
+  (function () {
+    var form = document.getElementById("crawlerSourceForm");
+    if (!form) return;
+    var kindSelect = document.getElementById("crawlKindSelect");
+    var webFields = form.querySelectorAll(".adm-web-field");
+    var jsonFields = form.querySelectorAll(".adm-json-field");
+    var previewBtn = document.getElementById("crawlPreviewBtn");
+    var panel = document.getElementById("crawlPreviewPanel");
+    var body = document.getElementById("crawlPreviewBody");
+    var summary = document.getElementById("crawlPreviewSummary");
+    var closeBtn = document.getElementById("crawlPreviewClose");
+
+    function syncKindFields() {
+      var k = kindSelect ? kindSelect.value : "auto";
+      var showWeb = (k === "auto" || k === "web_list");
+      webFields.forEach(function (el) {
+        el.style.display = showWeb ? "flex" : "none";
+      });
+      jsonFields.forEach(function (el) {
+        el.style.display = k === "json_list" ? "flex" : "none";
+      });
+    }
+    if (kindSelect) {
+      kindSelect.addEventListener("change", syncKindFields);
+      syncKindFields();
+    }
+    if (closeBtn && panel) {
+      closeBtn.addEventListener("click", function () { panel.style.display = "none"; });
+    }
+    if (previewBtn && panel && body && summary) {
+      previewBtn.addEventListener("click", function () {
+        var fd = new FormData(form);
+        var params = new URLSearchParams();
+        fd.forEach(function (v, k) { params.append(k, v); });
+        previewBtn.disabled = true;
+        previewBtn.textContent = "试抓中...";
+        panel.style.display = "block";
+        summary.textContent = "正在执行 Dry-run 试抓，请稍候...";
+        body.innerHTML = "";
+
+        fetch("/admin/api/crawler/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: params.toString()
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (!d.ok) {
+              summary.textContent = "试抓失败：" + (d.error || "未知错误");
+              summary.style.color = "#dc2626";
+              return;
+            }
+            summary.style.color = "#047857";
+            var modeText = d.detected_mode ? "（命中方式：" + d.detected_mode + "）" : "";
+            summary.textContent = "试抓成功" + modeText + "：共解析 " + d.total + " 条，仅抓取标题与原文直达链接（不加载正文）";
+            if (!d.items || !d.items.length) {
+              body.innerHTML = '<p class="adm-empty">未解析到有效条目。</p>';
+              return;
+            }
+            var html = '<ul class="adm-preview-list">';
+            d.items.forEach(function (it) {
+              var badge = '<span class="status-pill st-ok">可入库</span>';
+              if (it.filtered) {
+                badge = '<span class="status-pill st-err">被预筛过滤 (' + (it.filter_note || "") + ')</span>';
+              } else if (it.duplicate) {
+                badge = '<span class="status-pill st-wait">已存在(去重跳过)</span>';
+              }
+              html += '<li><div class="adm-preview-row">' + badge + ' <strong>' + escapeAdmHTML(it.title) + '</strong></div>' +
+                '<div class="adm-url-sub">' + escapeAdmHTML(it.url || "") + ' · ' + escapeAdmHTML(it.published_at || "") + '</div></li>';
+            });
+            html += '</ul>';
+            body.innerHTML = html;
+          })
+          .catch(function () {
+            summary.textContent = "试抓请求失败，请检查网络连接";
+            summary.style.color = "#dc2626";
+          })
+          .finally(function () {
+            previewBtn.disabled = false;
+            previewBtn.textContent = "预览试抓（Dry-run 不入库）";
+          });
+      });
+    }
+    function escapeAdmHTML(s) {
+      return String(s || "").replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+      });
+    }
+  })();
+  (function () {
+    var addBtn = document.getElementById("addFooterLinkBtn");
+    var body = document.getElementById("footerLinksBody");
+    if (addBtn && body) {
+      addBtn.addEventListener("click", function () {
+        var tr = document.createElement("tr");
+        tr.innerHTML = '<td><input type="text" name="footer_name" placeholder="链接名称" class="adm-input-sm" required></td>' +
+          '<td><input type="text" name="footer_url" placeholder="https:// 或 /about.html" class="adm-input-sm" style="width:100%;" required></td>' +
+          '<td><select name="footer_newtab" class="adm-select-xs"><option value="0">当前页</option><option value="1">新窗口</option></select></td>' +
+          '<td><button type="button" class="adm-btn-xs adm-btn-danger adm-del-footer-row">删除</button></td>';
+        body.appendChild(tr);
+      });
+      body.addEventListener("click", function (e) {
+        var btn = e.target.closest(".adm-del-footer-row");
+        if (btn) {
+          var tr = btn.closest("tr");
+          if (tr) tr.remove();
+        }
+      });
+    }
+
+    var testBtn = document.getElementById("r2TestUploadBtn");
+    var testInput = document.getElementById("r2TestImgUrl");
+    var testHint = document.getElementById("r2TestUploadHint");
+    var r2Form = document.getElementById("r2ConfigForm");
+    if (testBtn && testInput && testHint && r2Form) {
+      var csrf = r2Form.querySelector('input[name="csrf_token"]').value;
+      testBtn.addEventListener("click", function () {
+        var u = (testInput.value || "").trim();
+        if (!u) {
+          testHint.textContent = "请先填写测试图片 URL";
+          testHint.style.color = "#dc2626";
+          return;
+        }
+        testBtn.disabled = true;
+        testHint.textContent = "正在拉取并上传至 R2 / 本地存储...";
+        testHint.style.color = "#64748b";
+        var params = new URLSearchParams();
+        params.set("csrf_token", csrf);
+        params.set("image_url", u);
+        fetch("/admin/api/r2/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: params.toString()
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d.ok) {
+              testHint.textContent = "上传成功 [" + d.storage + "] -> " + d.url;
+              testHint.style.color = "#059669";
+            } else {
+              testHint.textContent = "失败：" + (d.error || "未知错误");
+              testHint.style.color = "#dc2626";
+            }
+          })
+          .catch(function () {
+            testHint.textContent = "请求异常";
+            testHint.style.color = "#dc2626";
+          })
+          .finally(function () { testBtn.disabled = false; });
+      });
+    }
+  })();
+  </script>
+</body>
+</html>
