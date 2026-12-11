@@ -1060,3 +1060,55 @@ func TestVersionAndAdminDisplay(t *testing.T) {
 		t.Fatalf("后台界面未渲染当前版本号 %q", v)
 	}
 }
+
+func TestMirrorImageAntiHotlink567AndR2Error(t *testing.T) {
+	validPNG := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+
+	muxMock := http.NewServeMux()
+	muxMock.HandleFunc("/img/anti.png", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") != "https://www.coolapk.example/" {
+			w.WriteHeader(567)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(validPNG)
+	})
+	muxMock.HandleFunc("/bad-bucket/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("AccessDenied"))
+	})
+
+	_, store, _ := newTestApp(t)
+	media := NewMediaStorageService(t.TempDir(), store, true)
+	media.client = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			muxMock.ServeHTTP(rec, req)
+			res := rec.Result()
+			res.Request = req
+			return res, nil
+		}),
+	}
+
+	// 1. 无 Referer 返回 HTTP 567 时，自动切换根站 Referer 重试并返回成功
+	res, err := media.MirrorImageURL(context.Background(), "https://static.coolapk.example/img/anti.png", "")
+	if err != nil || res.Storage != "local" || !strings.HasPrefix(res.URL, "/media/") {
+		t.Fatalf("防盗链 HTTP 567 自动重试失败: res=%+v err=%v", res, err)
+	}
+
+	// 2. R2 上传失败时应安全降级至 local 并透出 R2Error 供前端诊断
+	if err := store.UpdateR2Config(R2Config{
+		Enabled:         true,
+		Endpoint:        "https://r2.mock.test",
+		Bucket:          "bad-bucket",
+		AccessKeyID:     "AKIA",
+		SecretAccessKey: "SECRET",
+		PublicBaseURL:   "https://cdn.example.test",
+	}); err != nil {
+		t.Fatalf("保存 R2 配置失败: %v", err)
+	}
+	res2, err := media.UploadBytes(context.Background(), validPNG, "image/png")
+	if err != nil || res2.Storage != "local" || !strings.Contains(res2.R2Error, "403") {
+		t.Fatalf("R2 失败降级或错误诊断异常: res=%+v err=%v", res2, err)
+	}
+}

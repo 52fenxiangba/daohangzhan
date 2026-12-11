@@ -34,6 +34,7 @@ type UploadResult struct {
 	URL         string `json:"url"`
 	Size        int    `json:"size"`
 	ContentType string `json:"content_type"`
+	R2Error     string `json:"r2_error,omitempty"`
 }
 
 // MediaStorageService 负责图片魔数校验、本地降级缓存以及 Cloudflare R2 (S3v4) 自动上传。
@@ -143,6 +144,7 @@ func (m *MediaStorageService) UploadBytes(ctx context.Context, data []byte, _ st
 		cfg = m.store.Settings().R2
 	}
 
+	var r2Err string
 	if r2Configured(cfg) {
 		prefix := strings.Trim(strings.TrimSpace(cfg.KeyPrefix), "/")
 		if prefix == "" {
@@ -158,6 +160,8 @@ func (m *MediaStorageService) UploadBytes(ctx context.Context, data []byte, _ st
 				Size:        len(data),
 				ContentType: ct,
 			}, nil
+		} else {
+			r2Err = err.Error()
 		}
 	}
 
@@ -179,6 +183,7 @@ func (m *MediaStorageService) UploadBytes(ctx context.Context, data []byte, _ st
 		URL:         "/media/" + fileName,
 		Size:        len(data),
 		ContentType: ct,
+		R2Error:     r2Err,
 	}, nil
 }
 
@@ -214,33 +219,53 @@ func (m *MediaStorageService) MirrorImageURL(ctx context.Context, rawURL, refere
 	}
 	m.mu.Unlock()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return UploadResult{}, err
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8")
-	if isSafeHTTPURL(referer) {
-		req.Header.Set("Referer", referer)
-	}
+	referers := buildImageReferers(u, referer)
+	var data []byte
+	var contentType string
+	var lastErr error
+	for _, ref := range referers {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			return UploadResult{}, err
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+		req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.8")
+		req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+		if ref != "" {
+			req.Header.Set("Referer", ref)
+		}
 
-	resp, err := m.client.Do(req)
-	if err != nil {
-		return UploadResult{}, err
+		resp, err := m.client.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 400 {
+			contentType = resp.Header.Get("Content-Type")
+			data, err = io.ReadAll(io.LimitReader(resp.Body, maxMediaUploadBytes+1))
+			_ = resp.Body.Close()
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			lastErr = nil
+			break
+		}
+		status := resp.StatusCode
+		_ = resp.Body.Close()
+		lastErr = fmt.Errorf("图片请求返回 HTTP %d", status)
+		if status != http.StatusUnauthorized && status != http.StatusForbidden && status != http.StatusUnavailableForLegalReasons && status != 567 {
+			return UploadResult{}, lastErr
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return UploadResult{}, fmt.Errorf("图片请求返回 HTTP %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxMediaUploadBytes+1))
-	if err != nil {
-		return UploadResult{}, err
+	if lastErr != nil {
+		return UploadResult{}, lastErr
 	}
 	if len(data) > maxMediaUploadBytes {
 		return UploadResult{}, errors.New("远程图片超过 8MB 限制")
 	}
 
-	res, err := m.UploadBytes(ctx, data, resp.Header.Get("Content-Type"))
+	res, err := m.UploadBytes(ctx, data, contentType)
 	if err != nil {
 		return UploadResult{}, err
 	}
@@ -357,6 +382,30 @@ func hmacSHA256(key []byte, data string) []byte {
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte(data))
 	return mac.Sum(nil)
+}
+
+func buildImageReferers(u *url.URL, explicit string) []string {
+	var list []string
+	seen := make(map[string]bool, 4)
+	add := func(v string) {
+		if seen[v] {
+			return
+		}
+		seen[v] = true
+		list = append(list, v)
+	}
+	if isSafeHTTPURL(explicit) {
+		add(strings.TrimSpace(explicit))
+	}
+	host := u.Hostname()
+	parts := strings.Split(host, ".")
+	if len(parts) >= 3 {
+		rootHost := strings.Join(parts[len(parts)-2:], ".")
+		add(u.Scheme + "://www." + rootHost + "/")
+	}
+	add(u.Scheme + "://" + u.Host + "/")
+	add("")
+	return list
 }
 
 func escapeS3Path(p string) string {

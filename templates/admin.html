@@ -1076,8 +1076,16 @@
           .then(function (r) { return r.json(); })
           .then(function (d) {
             if (d.ok) {
-              testHint.textContent = "上传成功 [" + d.storage + "] -> " + d.url;
-              testHint.style.color = "#059669";
+              if (d.storage === "r2") {
+                testHint.textContent = "上传成功 [Cloudflare R2] -> " + d.url;
+                testHint.style.color = "#059669";
+              } else if (d.r2_error) {
+                testHint.textContent = "已降级本地存储 -> " + d.url + "（R2 上传失败：" + d.r2_error + "）";
+                testHint.style.color = "#ea580c";
+              } else {
+                testHint.textContent = "上传成功 [" + d.storage + "] -> " + d.url;
+                testHint.style.color = "#059669";
+              }
             } else {
               testHint.textContent = "失败：" + (d.error || "未知错误");
               testHint.style.color = "#dc2626";

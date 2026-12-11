@@ -940,14 +940,18 @@ func (a *App) handleAdminR2Upload(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respMap := map[string]any{
 			"ok":           true,
 			"storage":      res.Storage,
 			"key":          res.Key,
 			"url":          res.URL,
 			"size":         res.Size,
 			"content_type": res.ContentType,
-		})
+		}
+		if res.R2Error != "" {
+			respMap["r2_error"] = res.R2Error
+		}
+		writeJSON(w, http.StatusOK, respMap)
 		return
 	}
 
@@ -969,14 +973,18 @@ func (a *App) handleAdminR2Upload(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respMap := map[string]any{
 			"ok":           true,
 			"storage":      res.Storage,
 			"key":          res.Key,
 			"url":          res.URL,
 			"size":         res.Size,
 			"content_type": res.ContentType,
-		})
+		}
+		if res.R2Error != "" {
+			respMap["r2_error"] = res.R2Error
+		}
+		writeJSON(w, http.StatusOK, respMap)
 		return
 	}
 

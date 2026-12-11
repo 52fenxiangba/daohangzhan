@@ -208,9 +208,20 @@ func collectSharedEntries(rootDir string) ([]archiveEntry, error) {
 			return err
 		}
 		if rel == "data/store.json" {
-			var js any
-			if err := json.Unmarshal(raw, &js); err != nil {
+			var doc map[string]any
+			if err := json.Unmarshal(raw, &doc); err != nil {
 				return fmt.Errorf("data/store.json 非法 JSON: %w", err)
+			}
+			if settings, ok := doc["settings"].(map[string]any); ok {
+				if r2, ok := settings["r2"].(map[string]any); ok {
+					r2["enabled"] = false
+					delete(r2, "access_key_id")
+					delete(r2, "secret_access_key")
+					delete(r2, "api_token")
+					if scrubbed, err := json.MarshalIndent(doc, "", "  "); err == nil {
+						raw = scrubbed
+					}
+				}
 			}
 		}
 		entries = append(entries, archiveEntry{Name: rel, Mode: 0o644, Data: raw})
