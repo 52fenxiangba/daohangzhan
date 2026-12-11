@@ -97,9 +97,9 @@ const deployDoc = `# 技术导航站 · 宝塔 Linux 面板部署指南
 
 ## 后台管理与常用维护
 
-- **后台地址**：https://你的域名/admin
-- **默认账号 / 密码**：admin / admin123（上线后请第一时间在后台「系统设置 -> 修改管理员密码」更新密码）
-- **命令行重置密码**：启动命令追加 -admin-user admin -admin-pass 你的新密码 重启一次即可覆盖。
+- **后台地址**：https://你的域名/admin（建议登录后在「系统设置」修改为自定义目录如 /console-8899，原 /admin 将自动返回 404）
+- **默认账号 / 密码**：admin / admin123（上线后请第一时间在后台「系统设置 -> 修改管理员密码与后台登录目录」更新密码并修改后台目录）
+- **命令行重置密码或后台目录**：启动命令追加 -admin-user admin -admin-pass 你的新密码 或 -admin-path /admin 重启一次即可覆盖。
 - **恢复纯净默认库**：停止服务后删除 data/store.json，再启动程序将自动重新生成默认完整种子库。
 - **HTTPS 反向代理提示**：程序已识别 X-Forwarded-Proto，宝塔开启 SSL 后规范链接（canonical）与站点地图（sitemap.xml）会自动输出 https://。
 - **编码转换支持**：Linux 下抓取 GBK/GB18030 资源站依赖系统 iconv（主流 CentOS/Ubuntu/Debian 均已自带）。

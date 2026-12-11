@@ -6,7 +6,7 @@
   <title>{{.Title}}</title>
   <link rel="stylesheet" href="/static/css/admin.css">
 </head>
-<body class="admin-body">
+<body class="admin-body" data-admin-base="{{.AdminBase}}">
   <aside class="adm-sidebar">
     <div class="adm-logo">
       <span class="brand-dot"></span>
@@ -16,25 +16,25 @@
       </div>
     </div>
     <nav class="adm-nav">
-      <a href="/admin" class="adm-nav-link {{if eq .Section "dashboard"}}active{{end}}">控制台概览</a>
-      <a href="/admin/sites" class="adm-nav-link {{if eq .Section "sites"}}active{{end}}">站点管理 ({{.Stats.SiteCount}})</a>
-      <a href="/admin/categories" class="adm-nav-link {{if eq .Section "categories"}}active{{end}}">分类管理 ({{.Stats.CategoryCount}})</a>
-      <a href="/admin/submissions" class="adm-nav-link {{if eq .Section "submissions"}}active{{end}}">
+      <a href="{{$.AdminBase}}" class="adm-nav-link {{if eq .Section "dashboard"}}active{{end}}">控制台概览</a>
+      <a href="{{$.AdminBase}}/sites" class="adm-nav-link {{if eq .Section "sites"}}active{{end}}">站点管理 ({{.Stats.SiteCount}})</a>
+      <a href="{{$.AdminBase}}/categories" class="adm-nav-link {{if eq .Section "categories"}}active{{end}}">分类管理 ({{.Stats.CategoryCount}})</a>
+      <a href="{{$.AdminBase}}/submissions" class="adm-nav-link {{if eq .Section "submissions"}}active{{end}}">
         <span>收录审核</span>
         {{if gt .PendingSubs 0}}<em class="adm-badge">{{.PendingSubs}}</em>{{end}}
       </a>
-      <a href="/admin/content" class="adm-nav-link {{if eq .Section "content"}}active{{end}}">文章与软件</a>
-      <a href="/admin/crawler" class="adm-nav-link {{if eq .Section "crawler"}}active{{end}}">
+      <a href="{{$.AdminBase}}/content" class="adm-nav-link {{if eq .Section "content"}}active{{end}}">文章与软件</a>
+      <a href="{{$.AdminBase}}/crawler" class="adm-nav-link {{if eq .Section "crawler"}}active{{end}}">
         <span>资源抓取监控</span>
         <em class="adm-badge adm-badge-ok">{{.Stats.ActiveCrawlSources}}/{{.Stats.CrawlSourceCount}}</em>
       </a>
-      <a href="/admin/links" class="adm-nav-link {{if eq .Section "links"}}active{{end}}">友链与工具</a>
-      <a href="/admin/feedbacks" class="adm-nav-link {{if eq .Section "feedbacks"}}active{{end}}">意见反馈 ({{.Stats.FeedbackCount}})</a>
-      <a href="/admin/settings" class="adm-nav-link {{if eq .Section "settings"}}active{{end}}">系统设置</a>
+      <a href="{{$.AdminBase}}/links" class="adm-nav-link {{if eq .Section "links"}}active{{end}}">友链与工具</a>
+      <a href="{{$.AdminBase}}/feedbacks" class="adm-nav-link {{if eq .Section "feedbacks"}}active{{end}}">意见反馈 ({{.Stats.FeedbackCount}})</a>
+      <a href="{{$.AdminBase}}/settings" class="adm-nav-link {{if eq .Section "settings"}}active{{end}}">系统设置</a>
     </nav>
     <div class="adm-sidebar-foot">
       <a href="/" target="_blank" class="adm-side-btn">访问前台首页</a>
-      <form method="post" action="/admin/logout">
+      <form method="post" action="{{$.AdminBase}}/logout">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <button type="submit" class="adm-side-btn adm-side-logout">退出登录 ({{.AdminUser}})</button>
       </form>
@@ -65,7 +65,7 @@
       <div class="adm-panel">
         <div class="adm-panel-head">
           <h2>今日热门点击 Top 8</h2>
-          <a href="/admin/sites" class="adm-link">管理站点 →</a>
+          <a href="{{$.AdminBase}}/sites" class="adm-link">管理站点 →</a>
         </div>
         <table class="adm-table">
           <thead><tr><th>站点名称</th><th>分类</th><th>今日点击</th><th>累计点击</th></tr></thead>
@@ -85,7 +85,7 @@
       <div class="adm-panel">
         <div class="adm-panel-head">
           <h2>最新收录申请</h2>
-          <a href="/admin/submissions" class="adm-link">去审核 →</a>
+          <a href="{{$.AdminBase}}/submissions" class="adm-link">去审核 →</a>
         </div>
         {{if .Submissions}}
         <table class="adm-table">
@@ -110,9 +110,9 @@
     <section class="adm-panel">
       <div class="adm-panel-head">
         <h2>{{if .EditSite}}编辑站点：{{.EditSite.Name}}{{else}}新增收录站点{{end}}</h2>
-        {{if .EditSite}}<a href="/admin/sites" class="adm-btn adm-btn-ghost">取消编辑</a>{{end}}
+        {{if .EditSite}}<a href="{{$.AdminBase}}/sites" class="adm-btn adm-btn-ghost">取消编辑</a>{{end}}
       </div>
-      <form method="post" action="/admin/sites/save" class="adm-form-grid">
+      <form method="post" action="{{$.AdminBase}}/sites/save" class="adm-form-grid">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="hidden" name="id" value="{{if .EditSite}}{{.EditSite.ID}}{{else}}0{{end}}">
         <label>站点名称 *<input type="text" name="name" value="{{if .EditSite}}{{.EditSite.Name}}{{end}}" required></label>
@@ -163,7 +163,7 @@
     <section class="adm-panel">
       <div class="adm-panel-head">
         <h2>站点列表 ({{len .Sites}})</h2>
-        <form method="get" action="/admin/sites" class="adm-filter-bar">
+        <form method="get" action="{{$.AdminBase}}/sites" class="adm-filter-bar">
           <select name="cat">
             <option value="0">全部分类</option>
             {{range .Categories}}
@@ -180,7 +180,7 @@
           <input type="search" name="q" value="{{.Query}}" placeholder="搜索名称或域名">
           <button type="submit" class="adm-btn adm-btn-ghost">筛选</button>
         </form>
-        <form method="post" action="/admin/sites/warmup-icons" class="adm-inline-form">
+        <form method="post" action="{{$.AdminBase}}/sites/warmup-icons" class="adm-inline-form">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <button type="submit" class="adm-btn adm-btn-primary">批量预抓 ICO</button>
         </form>
@@ -206,13 +206,13 @@
               <td><span class="sec-tag sec-{{.Section}}">{{.Section}}</span></td>
               <td>{{.TodayClicks}} / {{.TotalClicks}}</td>
               <td class="adm-ops">
-                <a href="/admin/sites?edit={{.ID}}" class="adm-btn-xs">编辑</a>
-                <form method="post" action="/admin/sites/refresh-icon" class="adm-inline-form">
+                <a href="{{$.AdminBase}}/sites?edit={{.ID}}" class="adm-btn-xs">编辑</a>
+                <form method="post" action="{{$.AdminBase}}/sites/refresh-icon" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <button type="submit" class="adm-btn-xs">抓ICO</button>
                 </form>
-                <form method="post" action="/admin/sites/delete" class="adm-inline-form">
+                <form method="post" action="{{$.AdminBase}}/sites/delete" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -226,11 +226,11 @@
       {{if gt .TotalPages 1}}
       <div class="adm-inline-actions" style="justify-content:center; margin-top:16px;">
         {{if gt .Page 1}}
-        <a href="/admin/sites?cat={{.FilterCat}}&section={{.FilterSec}}&q={{.Query}}&page={{add .Page -1}}" class="adm-btn">上一页</a>
+        <a href="{{$.AdminBase}}/sites?cat={{.FilterCat}}&section={{.FilterSec}}&q={{.Query}}&page={{add .Page -1}}" class="adm-btn">上一页</a>
         {{end}}
         <span class="adm-url-sub">第 {{.Page}} / {{.TotalPages}} 页</span>
         {{if lt .Page .TotalPages}}
-        <a href="/admin/sites?cat={{.FilterCat}}&section={{.FilterSec}}&q={{.Query}}&page={{add .Page 1}}" class="adm-btn">下一页</a>
+        <a href="{{$.AdminBase}}/sites?cat={{.FilterCat}}&section={{.FilterSec}}&q={{.Query}}&page={{add .Page 1}}" class="adm-btn">下一页</a>
         {{end}}
       </div>
       {{end}}
@@ -239,7 +239,7 @@
     {{else if eq .Section "categories"}}
     <section class="adm-panel">
       <h2>新增分类</h2>
-      <form method="post" action="/admin/categories/save" class="adm-inline-row">
+      <form method="post" action="{{$.AdminBase}}/categories/save" class="adm-inline-row">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="text" name="name" placeholder="输入新分类名称（如：AI效率）" required>
         <button type="submit" class="adm-btn adm-btn-primary">添加分类</button>
@@ -254,7 +254,7 @@
           <tr>
             <td>#{{.ID}}</td>
             <td>
-              <form method="post" action="/admin/categories/save" class="adm-inline-form">
+              <form method="post" action="{{$.AdminBase}}/categories/save" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <input type="text" name="name" value="{{.Name}}" class="adm-input-sm">
@@ -263,7 +263,7 @@
             </td>
             <td>{{index $.CatCounts .ID}} 站</td>
             <td>
-              <form method="post" action="/admin/categories/delete" class="adm-inline-form">
+              <form method="post" action="{{$.AdminBase}}/categories/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -293,7 +293,7 @@
               <td><span class="status-pill {{if eq .Status "已收录"}}st-ok{{else if eq .Status "已拒绝"}}st-err{{else}}st-wait{{end}}">{{.Status}}</span></td>
               <td class="adm-ops">
                 {{if eq .Status "待审核"}}
-                <form method="post" action="/admin/submissions/approve" class="adm-inline-form">
+                <form method="post" action="{{$.AdminBase}}/submissions/approve" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <select name="category_id" class="adm-select-xs">
@@ -306,13 +306,13 @@
                   </select>
                   <button type="submit" class="adm-btn-xs adm-btn-ok">一键收录</button>
                 </form>
-                <form method="post" action="/admin/submissions/reject" class="adm-inline-form">
+                <form method="post" action="{{$.AdminBase}}/submissions/reject" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <button type="submit" class="adm-btn-xs adm-btn-warn">拒绝</button>
                 </form>
                 {{end}}
-                <form method="post" action="/admin/submissions/delete" class="adm-inline-form">
+                <form method="post" action="{{$.AdminBase}}/submissions/delete" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -331,7 +331,7 @@
     {{else if eq .Section "content"}}
     <section class="adm-panel">
       <h2>站内目录 / 第三方目录管理 ({{len .ResourceChannels}})</h2>
-      <form method="post" action="/admin/channels/save" class="adm-form-grid">
+      <form method="post" action="{{$.AdminBase}}/channels/save" class="adm-form-grid">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <label>目录名称 *<input type="text" name="name" placeholder="如：站内专题 / 开源周报 / 效率软件" required></label>
         <label>所属栏目
@@ -366,7 +366,7 @@
             <td>{{if eq .Mode "third_party"}}<span class="status-pill st-wait">第三方目录</span>{{else}}<span class="status-pill st-ok">站内目录</span>{{end}}</td>
             <td class="adm-mono adm-url-sub">{{if .SourceURL}}{{.SourceURL}}{{else}}-{{end}}</td>
             <td>
-              <form method="post" action="/admin/channels/delete" class="adm-inline-form">
+              <form method="post" action="{{$.AdminBase}}/channels/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -382,7 +382,7 @@
     <section class="adm-grid-2">
       <div class="adm-panel">
         <h2>发布文章 / 资源线报</h2>
-        <form method="post" action="/admin/articles/save" class="adm-form-stack">
+        <form method="post" action="{{$.AdminBase}}/articles/save" class="adm-form-stack">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <label>类型
             <select name="kind">
@@ -400,7 +400,7 @@
       </div>
       <div class="adm-panel">
         <h2>发布实用软件</h2>
-        <form method="post" action="/admin/softwares/save" class="adm-form-stack">
+        <form method="post" action="{{$.AdminBase}}/softwares/save" class="adm-form-stack">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <label>软件名称 *<input type="text" name="name" required></label>
           <div class="adm-inline-pair">
@@ -437,7 +437,7 @@
             <td>{{.Title}}</td>
             <td>{{.FullTime}}</td>
             <td>
-              <form method="post" action="/admin/articles/delete" class="adm-inline-form">
+              <form method="post" action="{{$.AdminBase}}/articles/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -461,7 +461,7 @@
             <td>{{.Version}} · {{.Size}}</td>
             <td>{{.Date}}</td>
             <td>
-              <form method="post" action="/admin/softwares/delete" class="adm-inline-form">
+              <form method="post" action="{{$.AdminBase}}/softwares/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -485,15 +485,15 @@
       <div class="adm-panel-head">
         <h2>{{if .EditSource}}编辑资源抓取站点 #{{.EditSource.ID}}{{else}}添加资源抓取站点（AIHOT 监控模式）{{end}}</h2>
         <div class="adm-inline-actions">
-          {{if .EditSource}}<a href="/admin/crawler" class="adm-btn">取消编辑</a>{{end}}
-          <form method="post" action="/admin/crawler/run-all" class="adm-inline-form">
+          {{if .EditSource}}<a href="{{$.AdminBase}}/crawler" class="adm-btn">取消编辑</a>{{end}}
+          <form method="post" action="{{$.AdminBase}}/crawler/run-all" class="adm-inline-form">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <button type="submit" class="adm-btn adm-btn-primary">一键抓取全部启用信源</button>
           </form>
         </div>
       </div>
 
-      <form method="post" action="/admin/crawler/sources/save" class="adm-form-grid" id="crawlerSourceForm">
+      <form method="post" action="{{$.AdminBase}}/crawler/sources/save" class="adm-form-grid" id="crawlerSourceForm">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="hidden" name="id" value="{{if .EditSource}}{{.EditSource.ID}}{{else}}0{{end}}">
 
@@ -634,18 +634,18 @@
             </td>
             <td>
               <div class="adm-inline-actions">
-                <form method="post" action="/admin/crawler/sources/run" class="adm-inline-form">
+                <form method="post" action="{{$.AdminBase}}/crawler/sources/run" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <button type="submit" class="adm-btn-xs adm-btn-ok">立即抓取</button>
                 </form>
-                <form method="post" action="/admin/crawler/sources/toggle" class="adm-inline-form">
+                <form method="post" action="{{$.AdminBase}}/crawler/sources/toggle" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <button type="submit" class="adm-btn-xs">{{if .Enabled}}暂停{{else}}启用{{end}}</button>
                 </form>
-                <a href="/admin/crawler?edit={{.ID}}" class="adm-btn-xs">编辑</a>
-                <form method="post" action="/admin/crawler/sources/delete" class="adm-inline-form">
+                <a href="{{$.AdminBase}}/crawler?edit={{.ID}}" class="adm-btn-xs">编辑</a>
+                <form method="post" action="{{$.AdminBase}}/crawler/sources/delete" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -688,7 +688,7 @@
     {{else if eq .Section "links"}}
     <section class="adm-panel">
       <h2>友情链接管理</h2>
-      <form method="post" action="/admin/links/save" class="adm-inline-row">
+      <form method="post" action="{{$.AdminBase}}/links/save" class="adm-inline-row">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="text" name="name" placeholder="友链名称" required>
         <input type="text" name="url" placeholder="https://example.com/" required>
@@ -703,7 +703,7 @@
             <td>{{.Name}}</td>
             <td>{{.URL}}</td>
             <td>
-              <form method="post" action="/admin/links/delete" class="adm-inline-form">
+              <form method="post" action="{{$.AdminBase}}/links/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -717,7 +717,7 @@
 
     <section class="adm-panel">
       <h2>在线工具管理 ({{len .Tools}})</h2>
-      <form method="post" action="/admin/tools/save" class="adm-inline-row" style="flex-wrap:wrap;">
+      <form method="post" action="{{$.AdminBase}}/tools/save" class="adm-inline-row" style="flex-wrap:wrap;">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <input type="text" name="name" placeholder="工具名称 *" style="max-width:160px;" required>
         <input type="text" name="short_name" placeholder="简称(首页4字)" style="max-width:120px;">
@@ -733,7 +733,7 @@
           <tr>
             <td><code>{{.ID}}</code></td>
             <td>
-              <form method="post" action="/admin/tools/save" class="adm-inline-row" style="flex-wrap:wrap;">
+              <form method="post" action="{{$.AdminBase}}/tools/save" class="adm-inline-row" style="flex-wrap:wrap;">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <input type="text" name="name" value="{{.Name}}" style="max-width:140px;" required>
@@ -745,7 +745,7 @@
               </form>
             </td>
             <td>
-              <form method="post" action="/admin/tools/delete" class="adm-inline-form">
+              <form method="post" action="{{$.AdminBase}}/tools/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -771,7 +771,7 @@
             <td>{{.Content}}</td>
             <td>{{.CreatedAt}}</td>
             <td>
-              <form method="post" action="/admin/feedbacks/delete" class="adm-inline-form">
+              <form method="post" action="{{$.AdminBase}}/feedbacks/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
                 <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
@@ -790,7 +790,7 @@
     <section class="adm-grid-2">
       <div class="adm-panel">
         <h2>全站 SEO 与基础信息设置</h2>
-        <form method="post" action="/admin/settings/save" class="adm-form-stack">
+        <form method="post" action="{{$.AdminBase}}/settings/save" class="adm-form-stack">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <label>网站标题 (title)<input type="text" name="site_title" value="{{.Settings.SiteTitle}}" required></label>
           <label>Meta 关键词 (keywords)<input type="text" name="keywords" value="{{.Settings.Keywords}}"></label>
@@ -802,12 +802,25 @@
         </form>
       </div>
       <div class="adm-panel">
-        <h2>修改管理员密码</h2>
-        <form method="post" action="/admin/settings/password" class="adm-form-stack">
+        <h2>修改管理员密码与后台登录目录</h2>
+        <form method="post" action="{{$.AdminBase}}/settings/password" class="adm-form-stack">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <label>原密码<input type="password" name="old_password" required></label>
           <label>新密码（至少 6 位）<input type="password" name="new_password" minlength="6" required></label>
           <button type="submit" class="adm-btn adm-btn-warn">更新登录密码</button>
+        </form>
+        <hr style="margin:18px 0;border:none;border-top:1px dashed #e2e8f0;">
+        <form method="post" action="{{$.AdminBase}}/settings/admin-path" class="adm-form-stack">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <label>后台登录地址目录名称（例如 <code>/console-8899</code>，修改后原 <code>/admin</code> 将返回 404）
+            <input type="text" name="admin_path" value="{{.AdminBase}}" pattern="^/?[a-zA-Z0-9][a-zA-Z0-9_-]{1,39}$" required>
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;flex-direction:row;font-weight:normal;">
+            <input type="checkbox" name="hide_footer" value="1" checked style="width:auto;">
+            <span>同步移除底部页脚中的「管理后台」入口链接（推荐，防止前台暴露）</span>
+          </label>
+          <button type="submit" class="adm-btn adm-btn-primary">保存后台目录并立即生效</button>
+          <p class="adm-url-sub" style="max-width:none;margin:0;">提示：若忘记新目录，可在启动命令追加 <code>-admin-path /admin</code> 重置恢复。</p>
         </form>
       </div>
     </section>
@@ -817,7 +830,7 @@
         <h2>底部页脚全面管理</h2>
         <button type="button" class="adm-btn" id="addFooterLinkBtn">+ 添加底部链接</button>
       </div>
-      <form method="post" action="/admin/settings/footer" class="adm-form-stack" id="footerEditForm">
+      <form method="post" action="{{$.AdminBase}}/settings/footer" class="adm-form-stack" id="footerEditForm">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <div class="adm-form-grid">
           <label>页脚版权文字<input type="text" name="copyright" value="{{.Settings.Copyright}}"></label>
@@ -852,9 +865,9 @@
       <h2>Cloudflare R2 对象存储与图片自动上传接口</h2>
       <p class="adm-url-sub" style="max-width:none;margin-bottom:12px;">
         第三方文章站内浏览时会自动抓取原文配图并上传至此 R2 存储桶（未启用 R2 时自动降级至本机 <code>/media/</code>）。<br>
-        专用上传/转存接口：<code>POST /admin/api/r2/upload</code>（支持后台 Cookie+CSRF 或 <code>Authorization: Bearer &lt;APIToken&gt;</code>，参数：<code>file</code> 或 <code>image_url</code>）。
+        专用上传/转存接口：<code>POST {{$.AdminBase}}/api/r2/upload</code>（支持后台 Cookie+CSRF 或 <code>Authorization: Bearer &lt;APIToken&gt;</code>，参数：<code>file</code> 或 <code>image_url</code>）。
       </p>
-      <form method="post" action="/admin/settings/r2" class="adm-form-grid" id="r2ConfigForm">
+      <form method="post" action="{{$.AdminBase}}/settings/r2" class="adm-form-grid" id="r2ConfigForm">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <label>启用 Cloudflare R2 上传
           <select name="r2_enabled">
@@ -912,7 +925,7 @@
       body.set("csrf_token", csrf);
       body.set("url", target);
 
-      fetch("/admin/api/fetch-favicon", {
+      fetch((document.body.getAttribute("data-admin-base") || "/admin") + "/api/fetch-favicon", {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: body.toString()
@@ -979,7 +992,7 @@
         summary.textContent = "正在执行 Dry-run 试抓，请稍候...";
         body.innerHTML = "";
 
-        fetch("/admin/api/crawler/preview", {
+        fetch((document.body.getAttribute("data-admin-base") || "/admin") + "/api/crawler/preview", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: params.toString()
@@ -1068,7 +1081,7 @@
         var params = new URLSearchParams();
         params.set("csrf_token", csrf);
         params.set("image_url", u);
-        fetch("/admin/api/r2/upload", {
+        fetch((document.body.getAttribute("data-admin-base") || "/admin") + "/api/r2/upload", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: params.toString()

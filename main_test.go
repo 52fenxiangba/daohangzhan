@@ -1112,3 +1112,98 @@ func TestMirrorImageAntiHotlink567AndR2Error(t *testing.T) {
 		t.Fatalf("R2 失败降级或错误诊断异常: res=%+v err=%v", res2, err)
 	}
 }
+
+func TestCustomAdminPathHotSwitchAndHideOld(t *testing.T) {
+	_, store, handler := newTestApp(t)
+
+	// 1. 校验非法目录名与系统保留路径
+	for _, bad := range []string{"", "/", "/static", "/html", "/a/b", "/中文目录", "/x"} {
+		if _, _, err := store.UpdateAdminPath(bad, false); err == nil {
+			t.Fatalf("应拒绝非法或保留后台目录 %q", bad)
+		}
+	}
+
+	// 2. 登录默认 /admin 后台
+	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
+		"username": {"admin"},
+		"password": {"admin123"},
+	}.Encode()))
+	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recLogin := httptest.NewRecorder()
+	handler.ServeHTTP(recLogin, reqLogin)
+	if recLogin.Code != http.StatusSeeOther {
+		t.Fatalf("默认后台登录失败: %d", recLogin.Code)
+	}
+	adminCookie := recLogin.Result().Cookies()[0]
+
+	reqSet := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
+	reqSet.AddCookie(adminCookie)
+	recSet := httptest.NewRecorder()
+	handler.ServeHTTP(recSet, reqSet)
+	csrf := regexp.MustCompile(`name="csrf_token"\s+value="([^"]+)"`).FindStringSubmatch(recSet.Body.String())[1]
+
+	// 3. 修改后台目录为 /panel-9527 并隐藏页脚管理后台入口
+	reqSwitch := httptest.NewRequest(http.MethodPost, "/admin/settings/admin-path", strings.NewReader(url.Values{
+		"csrf_token":  {csrf},
+		"admin_path":  {"panel-9527"},
+		"hide_footer": {"1"},
+	}.Encode()))
+	reqSwitch.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSwitch.AddCookie(adminCookie)
+	recSwitch := httptest.NewRecorder()
+	handler.ServeHTTP(recSwitch, reqSwitch)
+	if recSwitch.Code != http.StatusSeeOther || !strings.HasPrefix(recSwitch.Header().Get("Location"), "/panel-9527/settings") {
+		t.Fatalf("切换后台目录后重定向异常: code=%d loc=%s", recSwitch.Code, recSwitch.Header().Get("Location"))
+	}
+	var newCookie *http.Cookie
+	for _, c := range recSwitch.Result().Cookies() {
+		if c.Name == "dhz_admin_sid" && c.Path == "/panel-9527" && c.Value != "" {
+			newCookie = c
+		}
+	}
+	if newCookie == nil {
+		t.Fatalf("切换后台目录后未签发新路径 Cookie: %+v", recSwitch.Result().Cookies())
+	}
+
+	// 4. 原 /admin 与 /admin/login 必须全部返回 404
+	for _, oldURL := range []string{"/admin", "/admin/", "/admin/login", "/admin/settings"} {
+		reqOld := httptest.NewRequest(http.MethodGet, oldURL, nil)
+		recOld := httptest.NewRecorder()
+		handler.ServeHTTP(recOld, reqOld)
+		if recOld.Code != http.StatusNotFound {
+			t.Fatalf("修改后台目录后旧路径 %s 应返回 404，实际 %d", oldURL, recOld.Code)
+		}
+	}
+
+	// 5. 新路径可免重登直接访问且模板不含硬编码 /admin/ 表单或接口
+	reqNewSet := httptest.NewRequest(http.MethodGet, "/panel-9527/settings", nil)
+	reqNewSet.AddCookie(newCookie)
+	recNewSet := httptest.NewRecorder()
+	handler.ServeHTTP(recNewSet, reqNewSet)
+	newBody := recNewSet.Body.String()
+	if recNewSet.Code != http.StatusOK || !strings.Contains(newBody, `action="/panel-9527/settings/admin-path"`) {
+		t.Fatalf("新后台路径渲染异常: code=%d", recNewSet.Code)
+	}
+	if strings.Contains(newBody, `action="/admin/`) || strings.Contains(newBody, `href="/admin`) {
+		t.Fatalf("新后台页面仍残留硬编码 /admin 链接或表单")
+	}
+
+	// 6. 验证前台页脚已移除管理后台入口且 robots.txt 不泄露新路径
+	reqHome := httptest.NewRequest(http.MethodGet, "/", nil)
+	recHome := httptest.NewRecorder()
+	handler.ServeHTTP(recHome, reqHome)
+	if strings.Contains(recHome.Body.String(), "管理后台") {
+		t.Fatalf("勾选隐藏后前台页脚不应再显示管理后台入口")
+	}
+	reqRobots := httptest.NewRequest(http.MethodGet, "/robots.txt", nil)
+	recRobots := httptest.NewRecorder()
+	handler.ServeHTTP(recRobots, reqRobots)
+	if strings.Contains(recRobots.Body.String(), "panel-9527") {
+		t.Fatalf("robots.txt 不应泄露自定义后台目录")
+	}
+
+	// 7. 命令行 EnsureAdminPath 恢复默认路径正常
+	if err := store.EnsureAdminPath("/admin"); err != nil || store.AdminPath() != "/admin" {
+		t.Fatalf("EnsureAdminPath 恢复默认路径失败: err=%v path=%s", err, store.AdminPath())
+	}
+}

@@ -354,7 +354,28 @@ func (a *App) routes() http.Handler {
 
 	a.registerAdminRoutes(mux)
 
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		adminBase := a.store.AdminPath()
+		if adminBase != "/admin" {
+			p := r.URL.Path
+			if p == "/admin" || strings.HasPrefix(p, "/admin/") {
+				http.NotFound(w, r)
+				return
+			}
+			if p == adminBase || strings.HasPrefix(p, adminBase+"/") {
+				r2 := r.Clone(r.Context())
+				u2 := *r.URL
+				u2.Path = "/admin" + strings.TrimPrefix(p, adminBase)
+				if u2.RawPath != "" && strings.HasPrefix(u2.RawPath, adminBase) {
+					u2.RawPath = "/admin" + strings.TrimPrefix(u2.RawPath, adminBase)
+				}
+				r2.URL = &u2
+				mux.ServeHTTP(w, r2)
+				return
+			}
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 func (a *App) render(w http.ResponseWriter, page string, data PageData) {
@@ -1227,6 +1248,7 @@ func main() {
 	dataFile := flag.String("data", "data/store.json", "持久化数据文件路径")
 	adminUser := flag.String("admin-user", "", "初始化/重置后台管理员账号")
 	adminPass := flag.String("admin-pass", "", "初始化/重置后台管理员密码")
+	adminPath := flag.String("admin-path", "", "自定义后台登录入口目录（例如 /console-8899）")
 	flag.Parse()
 
 	store, err := NewStore(*dataFile)
@@ -1235,6 +1257,9 @@ func main() {
 	}
 	if err := store.EnsureAdminCredentials(*adminUser, *adminPass); err != nil {
 		log.Fatalf("更新管理员凭据失败: %v", err)
+	}
+	if err := store.EnsureAdminPath(*adminPath); err != nil {
+		log.Fatalf("设置自定义后台目录失败: %v", err)
 	}
 	app, err := newApp(store)
 	if err != nil {
@@ -1252,7 +1277,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("技术导航站已启动: http://%s （管理后台: http://%s/admin）", *addr, *addr)
+		log.Printf("技术导航站已启动: http://%s （管理后台: http://%s%s）", *addr, *addr, store.AdminPath())
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("服务运行异常: %v", err)
 		}

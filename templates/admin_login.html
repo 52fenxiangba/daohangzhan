@@ -14,7 +14,7 @@
       <p>登录后可管理全站分类、收录站点、审核申请与配置</p>
     </div>
     {{if .ErrMsg}}<div class="adm-alert adm-alert-err">{{.ErrMsg}}</div>{{end}}
-    <form method="post" action="/admin/login" class="login-form">
+    <form method="post" action="{{.AdminBase}}/login" class="login-form">
       <label>
         <span>管理员账号</span>
         <input type="text" name="username" value="admin" required autocomplete="username">

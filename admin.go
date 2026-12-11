@@ -96,6 +96,7 @@ func (am *AdminAuth) Delete(sid string) {
 type AdminPageData struct {
 	Title       string
 	AppVersion  string
+	AdminBase   string
 	Section     string // "dashboard" | "sites" | "categories" | "submissions" | "content" | "links" | "feedbacks" | "settings"
 	AdminUser   string
 	CSRFToken   string
@@ -182,21 +183,36 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /admin/settings", a.handleAdminSettings)
 	mux.HandleFunc("POST /admin/settings/save", a.handleAdminSettingsSave)
+	mux.HandleFunc("POST /admin/settings/admin-path", a.handleAdminPathSave)
 	mux.HandleFunc("POST /admin/settings/footer", a.handleAdminFooterSave)
 	mux.HandleFunc("POST /admin/settings/r2", a.handleAdminR2Save)
 	mux.HandleFunc("POST /admin/settings/password", a.handleAdminPasswordSave)
 	mux.HandleFunc("POST /admin/api/r2/upload", a.handleAdminR2Upload)
 }
 
+func (a *App) adminURL(subPath string) string {
+	base := a.store.AdminPath()
+	sub := strings.TrimSpace(subPath)
+	if sub == "" || sub == "/" || sub == "/admin" || sub == "/admin/" {
+		return base
+	}
+	if strings.HasPrefix(sub, "/admin/") {
+		sub = strings.TrimPrefix(sub, "/admin")
+	} else if !strings.HasPrefix(sub, "/") {
+		sub = "/" + sub
+	}
+	return base + sub
+}
+
 func (a *App) requireAdmin(w http.ResponseWriter, r *http.Request) (adminSession, bool) {
 	c, err := r.Cookie("dhz_admin_sid")
 	if err != nil {
-		http.Redirect(w, r, "/admin/login", http.StatusFound)
+		http.Redirect(w, r, a.adminURL("/login"), http.StatusFound)
 		return adminSession{}, false
 	}
 	sess, ok := a.adminAuth.Get(c.Value)
 	if !ok {
-		http.Redirect(w, r, "/admin/login", http.StatusFound)
+		http.Redirect(w, r, a.adminURL("/login"), http.StatusFound)
 		return adminSession{}, false
 	}
 	return sess, true
@@ -228,7 +244,8 @@ func (a *App) renderAdmin(w http.ResponseWriter, tmplName string, data any) {
 	}
 }
 
-func adminRedirect(w http.ResponseWriter, r *http.Request, target string, okMsg, errMsg string) {
+func (a *App) adminRedirect(w http.ResponseWriter, r *http.Request, target string, okMsg, errMsg string) {
+	target = a.adminURL(target)
 	q := url.Values{}
 	if okMsg != "" {
 		q.Set("ok", okMsg)
@@ -252,6 +269,7 @@ func (a *App) baseAdminData(r *http.Request, sess adminSession, section, title s
 	return AdminPageData{
 		Title:       title,
 		AppVersion:  currentVersion(),
+		AdminBase:   a.store.AdminPath(),
 		Section:     section,
 		AdminUser:   sess.User,
 		CSRFToken:   sess.CSRFToken,
@@ -269,28 +287,30 @@ func (a *App) baseAdminData(r *http.Request, sess adminSession, section, title s
 func (a *App) handleAdminLoginGet(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("dhz_admin_sid"); err == nil {
 		if _, ok := a.adminAuth.Get(c.Value); ok {
-			http.Redirect(w, r, "/admin", http.StatusFound)
+			http.Redirect(w, r, a.adminURL(""), http.StatusFound)
 			return
 		}
 	}
 	a.renderAdmin(w, "admin_login.html", map[string]any{
-		"Title":  "后台登录 - 技术导航站",
-		"ErrMsg": r.URL.Query().Get("err"),
+		"Title":     "后台登录 - 技术导航站",
+		"ErrMsg":    r.URL.Query().Get("err"),
+		"AdminBase": a.store.AdminPath(),
 	})
 }
 
 func (a *App) handleAdminLoginPost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 32*1024)
 	if err := r.ParseForm(); err != nil {
-		a.renderAdmin(w, "admin_login.html", map[string]any{"Title": "后台登录", "ErrMsg": "请求格式无效"})
+		a.renderAdmin(w, "admin_login.html", map[string]any{"Title": "后台登录", "ErrMsg": "请求格式无效", "AdminBase": a.store.AdminPath()})
 		return
 	}
 	user := r.FormValue("username")
 	pass := r.FormValue("password")
 	if !a.store.VerifyAdmin(user, pass) {
 		a.renderAdmin(w, "admin_login.html", map[string]any{
-			"Title":  "后台登录 - 技术导航站",
-			"ErrMsg": "账号或密码错误，默认账号 admin / admin123",
+			"Title":     "后台登录 - 技术导航站",
+			"ErrMsg":    "账号或密码错误，默认账号 admin / admin123",
+			"AdminBase": a.store.AdminPath(),
 		})
 		return
 	}
@@ -299,15 +319,16 @@ func (a *App) handleAdminLoginPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "创建会话失败", http.StatusInternalServerError)
 		return
 	}
+	adminBase := a.store.AdminPath()
 	http.SetCookie(w, &http.Cookie{
 		Name:     "dhz_admin_sid",
 		Value:    sid,
-		Path:     "/admin",
+		Path:     adminBase,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   12 * 3600,
 	})
-	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+	http.Redirect(w, r, adminBase, http.StatusSeeOther)
 }
 
 func (a *App) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
@@ -321,14 +342,15 @@ func (a *App) handleAdminLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("dhz_admin_sid"); err == nil {
 		a.adminAuth.Delete(c.Value)
 	}
+	adminBase := a.store.AdminPath()
 	http.SetCookie(w, &http.Cookie{
 		Name:     "dhz_admin_sid",
 		Value:    "",
-		Path:     "/admin",
+		Path:     adminBase,
 		HttpOnly: true,
 		MaxAge:   -1,
 	})
-	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+	http.Redirect(w, r, a.adminURL("/login"), http.StatusSeeOther)
 }
 
 func (a *App) handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
@@ -441,10 +463,10 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	saved, err := a.store.SaveSite(site)
 	if err != nil {
-		adminRedirect(w, r, "/admin/sites", "", err.Error())
+		a.adminRedirect(w, r, "/admin/sites", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/sites", "站点「"+saved.Name+"」已保存并同步前台", "")
+	a.adminRedirect(w, r, "/admin/sites", "站点「"+saved.Name+"」已保存并同步前台", "")
 }
 
 func (a *App) handleAdminSitesDelete(w http.ResponseWriter, r *http.Request) {
@@ -454,10 +476,10 @@ func (a *App) handleAdminSitesDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteSite(id); err != nil {
-		adminRedirect(w, r, "/admin/sites", "", err.Error())
+		a.adminRedirect(w, r, "/admin/sites", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/sites", "站点已删除", "")
+	a.adminRedirect(w, r, "/admin/sites", "站点已删除", "")
 }
 
 func (a *App) handleAdminSitesRefreshIcon(w http.ResponseWriter, r *http.Request) {
@@ -468,19 +490,19 @@ func (a *App) handleAdminSitesRefreshIcon(w http.ResponseWriter, r *http.Request
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	site, found := a.store.SiteByID(id)
 	if !found {
-		adminRedirect(w, r, "/admin/sites", "", "站点不存在")
+		a.adminRedirect(w, r, "/admin/sites", "", "站点不存在")
 		return
 	}
 	fname, _, _, err := a.favicon.FetchForURL(site.URL, true)
 	if err != nil {
-		adminRedirect(w, r, "/admin/sites", "", "抓取「"+site.Name+"」图标失败："+err.Error())
+		a.adminRedirect(w, r, "/admin/sites", "", "抓取「"+site.Name+"」图标失败："+err.Error())
 		return
 	}
 	if err := a.store.UpdateSiteIconURL(id, "/favicon-cache/"+fname); err != nil {
-		adminRedirect(w, r, "/admin/sites", "", err.Error())
+		a.adminRedirect(w, r, "/admin/sites", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/sites", "已成功更新「"+site.Name+"」的平台 ICO 图标", "")
+	a.adminRedirect(w, r, "/admin/sites", "已成功更新「"+site.Name+"」的平台 ICO 图标", "")
 }
 
 func (a *App) handleAdminSitesWarmupIcons(w http.ResponseWriter, r *http.Request) {
@@ -489,7 +511,7 @@ func (a *App) handleAdminSitesWarmupIcons(w http.ResponseWriter, r *http.Request
 		return
 	}
 	a.favicon.WarmupSites(a.store.SitesByCategory(0, ""))
-	adminRedirect(w, r, "/admin/sites", "已启动后台批量抓取平台 ICO 任务，稍后刷新即可查看最新缓存图标", "")
+	a.adminRedirect(w, r, "/admin/sites", "已启动后台批量抓取平台 ICO 任务，稍后刷新即可查看最新缓存图标", "")
 }
 
 func (a *App) handleAdminFetchFavicon(w http.ResponseWriter, r *http.Request) {
@@ -535,18 +557,18 @@ func (a *App) handleAdminCategoriesSave(w http.ResponseWriter, r *http.Request) 
 	name := r.FormValue("name")
 	if id > 0 {
 		if err := a.store.UpdateCategory(id, name); err != nil {
-			adminRedirect(w, r, "/admin/categories", "", err.Error())
+			a.adminRedirect(w, r, "/admin/categories", "", err.Error())
 			return
 		}
-		adminRedirect(w, r, "/admin/categories", "分类名称已更新", "")
+		a.adminRedirect(w, r, "/admin/categories", "分类名称已更新", "")
 		return
 	}
 	cat, err := a.store.CreateCategory(name)
 	if err != nil {
-		adminRedirect(w, r, "/admin/categories", "", err.Error())
+		a.adminRedirect(w, r, "/admin/categories", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/categories", "新增分类「"+cat.Name+"」成功", "")
+	a.adminRedirect(w, r, "/admin/categories", "新增分类「"+cat.Name+"」成功", "")
 }
 
 func (a *App) handleAdminCategoriesDelete(w http.ResponseWriter, r *http.Request) {
@@ -556,10 +578,10 @@ func (a *App) handleAdminCategoriesDelete(w http.ResponseWriter, r *http.Request
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteCategory(id); err != nil {
-		adminRedirect(w, r, "/admin/categories", "", err.Error())
+		a.adminRedirect(w, r, "/admin/categories", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/categories", "分类已删除", "")
+	a.adminRedirect(w, r, "/admin/categories", "分类已删除", "")
 }
 
 func (a *App) handleAdminSubmissions(w http.ResponseWriter, r *http.Request) {
@@ -582,10 +604,10 @@ func (a *App) handleAdminSubmissionsApprove(w http.ResponseWriter, r *http.Reque
 	sec := r.FormValue("section")
 	site, err := a.store.ApproveSubmission(subID, catID, sec)
 	if err != nil {
-		adminRedirect(w, r, "/admin/submissions", "", err.Error())
+		a.adminRedirect(w, r, "/admin/submissions", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/submissions", "已通过并正式收录站点「"+site.Name+"」", "")
+	a.adminRedirect(w, r, "/admin/submissions", "已通过并正式收录站点「"+site.Name+"」", "")
 }
 
 func (a *App) handleAdminSubmissionsReject(w http.ResponseWriter, r *http.Request) {
@@ -595,10 +617,10 @@ func (a *App) handleAdminSubmissionsReject(w http.ResponseWriter, r *http.Reques
 	}
 	subID, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.RejectSubmission(subID); err != nil {
-		adminRedirect(w, r, "/admin/submissions", "", err.Error())
+		a.adminRedirect(w, r, "/admin/submissions", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/submissions", "已标记为已拒绝", "")
+	a.adminRedirect(w, r, "/admin/submissions", "已标记为已拒绝", "")
 }
 
 func (a *App) handleAdminSubmissionsDelete(w http.ResponseWriter, r *http.Request) {
@@ -608,10 +630,10 @@ func (a *App) handleAdminSubmissionsDelete(w http.ResponseWriter, r *http.Reques
 	}
 	subID, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteSubmission(subID); err != nil {
-		adminRedirect(w, r, "/admin/submissions", "", err.Error())
+		a.adminRedirect(w, r, "/admin/submissions", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/submissions", "申请记录已删除", "")
+	a.adminRedirect(w, r, "/admin/submissions", "申请记录已删除", "")
 }
 
 func (a *App) handleAdminContent(w http.ResponseWriter, r *http.Request) {
@@ -641,10 +663,10 @@ func (a *App) handleAdminArticlesSave(w http.ResponseWriter, r *http.Request) {
 		r.FormValue("content"),
 	)
 	if err != nil {
-		adminRedirect(w, r, "/admin/content", "", err.Error())
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/content", "文章「"+art.Title+"」发布成功", "")
+	a.adminRedirect(w, r, "/admin/content", "文章「"+art.Title+"」发布成功", "")
 }
 
 func (a *App) handleAdminArticlesDelete(w http.ResponseWriter, r *http.Request) {
@@ -654,10 +676,10 @@ func (a *App) handleAdminArticlesDelete(w http.ResponseWriter, r *http.Request) 
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteArticle(id); err != nil {
-		adminRedirect(w, r, "/admin/content", "", err.Error())
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/content", "文章已删除", "")
+	a.adminRedirect(w, r, "/admin/content", "文章已删除", "")
 }
 
 func (a *App) handleAdminSoftwaresSave(w http.ResponseWriter, r *http.Request) {
@@ -678,10 +700,10 @@ func (a *App) handleAdminSoftwaresSave(w http.ResponseWriter, r *http.Request) {
 		r.FormValue("external_url"),
 	)
 	if err != nil {
-		adminRedirect(w, r, "/admin/content", "", err.Error())
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/content", "软件「"+sw.Name+"」已发布", "")
+	a.adminRedirect(w, r, "/admin/content", "软件「"+sw.Name+"」已发布", "")
 }
 
 func (a *App) handleAdminSoftwaresDelete(w http.ResponseWriter, r *http.Request) {
@@ -691,10 +713,10 @@ func (a *App) handleAdminSoftwaresDelete(w http.ResponseWriter, r *http.Request)
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteSoftware(id); err != nil {
-		adminRedirect(w, r, "/admin/content", "", err.Error())
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/content", "软件已删除", "")
+	a.adminRedirect(w, r, "/admin/content", "软件已删除", "")
 }
 
 func (a *App) handleAdminLinks(w http.ResponseWriter, r *http.Request) {
@@ -715,10 +737,10 @@ func (a *App) handleAdminLinksSave(w http.ResponseWriter, r *http.Request) {
 	}
 	fl, err := a.store.AddFriendLink(r.FormValue("name"), r.FormValue("url"))
 	if err != nil {
-		adminRedirect(w, r, "/admin/links", "", err.Error())
+		a.adminRedirect(w, r, "/admin/links", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/links", "友链「"+fl.Name+"」已添加", "")
+	a.adminRedirect(w, r, "/admin/links", "友链「"+fl.Name+"」已添加", "")
 }
 
 func (a *App) handleAdminLinksDelete(w http.ResponseWriter, r *http.Request) {
@@ -728,10 +750,10 @@ func (a *App) handleAdminLinksDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteFriendLink(id); err != nil {
-		adminRedirect(w, r, "/admin/links", "", err.Error())
+		a.adminRedirect(w, r, "/admin/links", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/links", "友链已删除", "")
+	a.adminRedirect(w, r, "/admin/links", "友链已删除", "")
 }
 
 func (a *App) handleAdminToolsSave(w http.ResponseWriter, r *http.Request) {
@@ -748,10 +770,10 @@ func (a *App) handleAdminToolsSave(w http.ResponseWriter, r *http.Request) {
 		Desc:      r.FormValue("desc"),
 	})
 	if err != nil {
-		adminRedirect(w, r, "/admin/links", "", err.Error())
+		a.adminRedirect(w, r, "/admin/links", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/links", "工具「"+saved.Name+"」已保存", "")
+	a.adminRedirect(w, r, "/admin/links", "工具「"+saved.Name+"」已保存", "")
 }
 
 func (a *App) handleAdminToolsDelete(w http.ResponseWriter, r *http.Request) {
@@ -760,10 +782,10 @@ func (a *App) handleAdminToolsDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.store.DeleteTool(r.FormValue("id")); err != nil {
-		adminRedirect(w, r, "/admin/links", "", err.Error())
+		a.adminRedirect(w, r, "/admin/links", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/links", "在线工具已删除", "")
+	a.adminRedirect(w, r, "/admin/links", "在线工具已删除", "")
 }
 
 func (a *App) handleAdminFeedbacks(w http.ResponseWriter, r *http.Request) {
@@ -783,10 +805,10 @@ func (a *App) handleAdminFeedbacksDelete(w http.ResponseWriter, r *http.Request)
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteFeedback(id); err != nil {
-		adminRedirect(w, r, "/admin/feedbacks", "", err.Error())
+		a.adminRedirect(w, r, "/admin/feedbacks", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/feedbacks", "反馈已删除", "")
+	a.adminRedirect(w, r, "/admin/feedbacks", "反馈已删除", "")
 }
 
 func (a *App) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
@@ -813,10 +835,10 @@ func (a *App) handleAdminSettingsSave(w http.ResponseWriter, r *http.Request) {
 		r.FormValue("copyright"),
 	)
 	if err != nil {
-		adminRedirect(w, r, "/admin/settings", "", err.Error())
+		a.adminRedirect(w, r, "/admin/settings", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/settings", "全站配置已保存并立即生效", "")
+	a.adminRedirect(w, r, "/admin/settings", "全站配置已保存并立即生效", "")
 }
 
 func (a *App) handleAdminPasswordSave(w http.ResponseWriter, r *http.Request) {
@@ -826,10 +848,43 @@ func (a *App) handleAdminPasswordSave(w http.ResponseWriter, r *http.Request) {
 	}
 	err := a.store.UpdateAdminPassword(r.FormValue("old_password"), r.FormValue("new_password"))
 	if err != nil {
-		adminRedirect(w, r, "/admin/settings", "", err.Error())
+		a.adminRedirect(w, r, "/admin/settings", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/settings", "管理员密码已修改", "")
+	a.adminRedirect(w, r, "/admin/settings", "管理员密码已修改", "")
+}
+
+func (a *App) handleAdminPathSave(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	hideFooter := r.FormValue("hide_footer") == "1" || r.FormValue("hide_footer") == "on"
+	oldPath, newPath, err := a.store.UpdateAdminPath(r.FormValue("admin_path"), hideFooter)
+	if err != nil {
+		a.adminRedirect(w, r, "/admin/settings", "", err.Error())
+		return
+	}
+	if oldPath != newPath {
+		if c, err := r.Cookie("dhz_admin_sid"); err == nil && c.Value != "" {
+			http.SetCookie(w, &http.Cookie{
+				Name:     "dhz_admin_sid",
+				Value:    "",
+				Path:     oldPath,
+				HttpOnly: true,
+				MaxAge:   -1,
+			})
+			http.SetCookie(w, &http.Cookie{
+				Name:     "dhz_admin_sid",
+				Value:    c.Value,
+				Path:     newPath,
+				HttpOnly: true,
+				SameSite: http.SameSiteLaxMode,
+				MaxAge:   12 * 3600,
+			})
+		}
+	}
+	a.adminRedirect(w, r, "/admin/settings", "后台登录目录已切换为 "+newPath+"（原入口已返回 404）", "")
 }
 
 func (a *App) handleAdminFooterSave(w http.ResponseWriter, r *http.Request) {
@@ -860,10 +915,10 @@ func (a *App) handleAdminFooterSave(w http.ResponseWriter, r *http.Request) {
 		links,
 	)
 	if err != nil {
-		adminRedirect(w, r, "/admin/settings", "", err.Error())
+		a.adminRedirect(w, r, "/admin/settings", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/settings", "底部页脚配置已保存并全站生效", "")
+	a.adminRedirect(w, r, "/admin/settings", "底部页脚配置已保存并全站生效", "")
 }
 
 func (a *App) handleAdminR2Save(w http.ResponseWriter, r *http.Request) {
@@ -884,10 +939,10 @@ func (a *App) handleAdminR2Save(w http.ResponseWriter, r *http.Request) {
 		APIToken:        r.FormValue("api_token"),
 	}
 	if err := a.store.UpdateR2Config(cfg); err != nil {
-		adminRedirect(w, r, "/admin/settings", "", err.Error())
+		a.adminRedirect(w, r, "/admin/settings", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/settings", "Cloudflare R2 对象存储配置已保存", "")
+	a.adminRedirect(w, r, "/admin/settings", "Cloudflare R2 对象存储配置已保存", "")
 }
 
 func (a *App) handleAdminR2Upload(w http.ResponseWriter, r *http.Request) {
@@ -1012,7 +1067,7 @@ func (a *App) handleAdminChannelsSave(w http.ResponseWriter, r *http.Request) {
 		SourceURL: r.FormValue("source_url"),
 	})
 	if err != nil {
-		adminRedirect(w, r, "/admin/content", "", err.Error())
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
 	// 若添加第三方文章目录且填写了采集地址，自动同步创建 auto 抓取信源
@@ -1028,7 +1083,7 @@ func (a *App) handleAdminChannelsSave(w http.ResponseWriter, r *http.Request) {
 			Enabled:     true,
 		})
 	}
-	adminRedirect(w, r, "/admin/content", "目录「"+ch.Name+"」已保存", "")
+	a.adminRedirect(w, r, "/admin/content", "目录「"+ch.Name+"」已保存", "")
 }
 
 func (a *App) handleAdminChannelsDelete(w http.ResponseWriter, r *http.Request) {
@@ -1038,10 +1093,10 @@ func (a *App) handleAdminChannelsDelete(w http.ResponseWriter, r *http.Request) 
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteResourceChannel(id); err != nil {
-		adminRedirect(w, r, "/admin/content", "", err.Error())
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/content", "自定义目录已删除", "")
+	a.adminRedirect(w, r, "/admin/content", "自定义目录已删除", "")
 }
 
 func crawlSourceFromForm(r *http.Request) CrawlSource {
@@ -1096,10 +1151,10 @@ func (a *App) handleAdminCrawlerSave(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := a.store.SaveCrawlSource(crawlSourceFromForm(r))
 	if err != nil {
-		adminRedirect(w, r, "/admin/crawler", "", err.Error())
+		a.adminRedirect(w, r, "/admin/crawler", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/crawler", "资源抓取站点「"+src.Name+"」已保存", "")
+	a.adminRedirect(w, r, "/admin/crawler", "资源抓取站点「"+src.Name+"」已保存", "")
 }
 
 func (a *App) handleAdminCrawlerToggle(w http.ResponseWriter, r *http.Request) {
@@ -1110,14 +1165,14 @@ func (a *App) handleAdminCrawlerToggle(w http.ResponseWriter, r *http.Request) {
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	src, err := a.store.ToggleCrawlSource(id)
 	if err != nil {
-		adminRedirect(w, r, "/admin/crawler", "", err.Error())
+		a.adminRedirect(w, r, "/admin/crawler", "", err.Error())
 		return
 	}
 	state := "已停用"
 	if src.Enabled {
 		state = "已启用定时监控"
 	}
-	adminRedirect(w, r, "/admin/crawler", "信源「"+src.Name+"」"+state, "")
+	a.adminRedirect(w, r, "/admin/crawler", "信源「"+src.Name+"」"+state, "")
 }
 
 func (a *App) handleAdminCrawlerDelete(w http.ResponseWriter, r *http.Request) {
@@ -1127,10 +1182,10 @@ func (a *App) handleAdminCrawlerDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	if err := a.store.DeleteCrawlSource(id); err != nil {
-		adminRedirect(w, r, "/admin/crawler", "", err.Error())
+		a.adminRedirect(w, r, "/admin/crawler", "", err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/crawler", "资源抓取信源已删除", "")
+	a.adminRedirect(w, r, "/admin/crawler", "资源抓取信源已删除", "")
 }
 
 func (a *App) handleAdminCrawlerRunOne(w http.ResponseWriter, r *http.Request) {
@@ -1143,10 +1198,10 @@ func (a *App) handleAdminCrawlerRunOne(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := a.crawler.CrawlSourceNow(ctx, id, "手动")
 	if err != nil {
-		adminRedirect(w, r, "/admin/crawler", "", "抓取「"+res.SourceName+"」失败："+err.Error())
+		a.adminRedirect(w, r, "/admin/crawler", "", "抓取「"+res.SourceName+"」失败："+err.Error())
 		return
 	}
-	adminRedirect(w, r, "/admin/crawler", fmt.Sprintf("抓取「%s」完成：获取 %d 条，新增 %d 篇，跳过 %d 条", res.SourceName, res.Fetched, res.Added, res.Skipped), "")
+	a.adminRedirect(w, r, "/admin/crawler", fmt.Sprintf("抓取「%s」完成：获取 %d 条，新增 %d 篇，跳过 %d 条", res.SourceName, res.Fetched, res.Added, res.Skipped), "")
 }
 
 func (a *App) handleAdminCrawlerRunAll(w http.ResponseWriter, r *http.Request) {
@@ -1158,15 +1213,15 @@ func (a *App) handleAdminCrawlerRunAll(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	totalSources, totalAdded, failed := a.crawler.CrawlAllEnabled(ctx, "手动")
 	if totalSources == 0 {
-		adminRedirect(w, r, "/admin/crawler", "", "当前没有已启用的监控信源")
+		a.adminRedirect(w, r, "/admin/crawler", "", "当前没有已启用的监控信源")
 		return
 	}
 	msg := fmt.Sprintf("批量巡检完成：运行 %d 个启用信源，新增入库 %d 篇文章（异常 %d 个）", totalSources, totalAdded, failed)
 	if failed > 0 && totalAdded == 0 {
-		adminRedirect(w, r, "/admin/crawler", "", msg)
+		a.adminRedirect(w, r, "/admin/crawler", "", msg)
 		return
 	}
-	adminRedirect(w, r, "/admin/crawler", msg, "")
+	a.adminRedirect(w, r, "/admin/crawler", msg, "")
 }
 
 func (a *App) handleAdminCrawlerPreview(w http.ResponseWriter, r *http.Request) {

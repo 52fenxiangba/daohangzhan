@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -243,6 +244,7 @@ type SiteSettings struct {
 	AdminUser        string       `json:"admin_user"`
 	AdminSalt        string       `json:"admin_salt"`
 	AdminPassSHA     string       `json:"admin_pass_sha"`
+	AdminPath        string       `json:"admin_path,omitempty"`
 }
 
 // HeatStats 表示首页左栏「热度指数」聚合数据。
@@ -355,8 +357,12 @@ func (s *Store) migrateDefaultsLocked() bool {
 		s.data.Settings.FooterDisclaimer = seed.Settings.FooterDisclaimer
 		changed = true
 	}
-	if len(s.data.Settings.FooterLinks) == 0 {
+	if s.data.Settings.FooterLinks == nil {
 		s.data.Settings.FooterLinks = seed.Settings.FooterLinks
+		changed = true
+	}
+	if _, err := normalizeAdminPath(s.data.Settings.AdminPath); s.data.Settings.AdminPath == "" || err != nil {
+		s.data.Settings.AdminPath = "/admin"
 		changed = true
 	}
 	toolByID := make(map[string]ToolItem, len(seed.Tools))
@@ -492,6 +498,76 @@ func (s *Store) EnsureAdminCredentials(user, pass string) error {
 		s.data.Settings.AdminPassSHA = hash
 	}
 	return s.saveLocked()
+}
+
+var reSafeAdminPath = regexp.MustCompile(`^/[a-zA-Z0-9][a-zA-Z0-9_-]{1,39}$`)
+
+func normalizeAdminPath(raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	p = strings.TrimRight(p, "/")
+	if p == "" {
+		return "", errors.New("后台目录不能为空")
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	if !reSafeAdminPath.MatchString(p) {
+		return "", errors.New("后台目录仅支持 2~40 位字母、数字、下划线或短横线，且不能包含多级斜杠")
+	}
+	lower := strings.ToLower(p)
+	reserved := map[string]bool{
+		"/static": true, "/html": true, "/go": true, "/article-go": true,
+		"/api": true, "/favicon": true, "/favicon-cache": true, "/tool-favicon": true,
+		"/media": true, "/captcha": true, "/about.html": true, "/ad.html": true,
+		"/send.html": true, "/idea.html": true, "/sitemap.xml": true, "/robots.txt": true,
+	}
+	if reserved[lower] {
+		return "", errors.New("该目录为系统保留路径，请更换其他名称")
+	}
+	return p, nil
+}
+
+func (s *Store) AdminPath() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if p, err := normalizeAdminPath(s.data.Settings.AdminPath); err == nil {
+		return p
+	}
+	return "/admin"
+}
+
+func (s *Store) UpdateAdminPath(raw string, hideFooterEntry bool) (string, string, error) {
+	newPath, err := normalizeAdminPath(raw)
+	if err != nil {
+		return "", "", err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	oldPath := "/admin"
+	if p, err2 := normalizeAdminPath(s.data.Settings.AdminPath); err2 == nil {
+		oldPath = p
+	}
+	s.data.Settings.AdminPath = newPath
+	if hideFooterEntry {
+		var kept []FooterLink
+		for _, fl := range s.data.Settings.FooterLinks {
+			u := strings.TrimRight(strings.TrimSpace(fl.URL), "/")
+			if u == oldPath || u == "/admin" {
+				continue
+			}
+			kept = append(kept, fl)
+		}
+		s.data.Settings.FooterLinks = kept
+	}
+	return oldPath, newPath, s.saveLocked()
+}
+
+func (s *Store) EnsureAdminPath(raw string) error {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	_, _, err := s.UpdateAdminPath(raw, false)
+	return err
 }
 
 func hashPassword(pass string) (salt string, hash string) {
@@ -2136,6 +2212,7 @@ func defaultSeedData() StoreData {
 		AdminUser:    "admin",
 		AdminSalt:    defaultSalt,
 		AdminPassSHA: defaultHash,
+		AdminPath:    "/admin",
 	}
 
 	categories := []Category{
