@@ -104,11 +104,11 @@ type AdminPageData struct {
 	ErrMsg      string
 	PendingSubs int
 
-	Stats      DashboardStats
-	Settings   SiteSettings
-	Categories []Category
-	CatCounts  map[int]int
-	CatNames   map[int]string
+	Stats         DashboardStats
+	Settings      SiteSettings
+	Categories    []Category
+	CatCounts     map[int]int
+	CatNames      map[int]string
 	Sites         []Site
 	EditSite      *Site
 	FilterCat     int
@@ -119,24 +119,29 @@ type AdminPageData struct {
 	TotalPages    int
 	TotalFiltered int
 
-	Submissions  []Submission
-	Articles     []Article
-	Softwares    []SoftwareItem
-	Tools        []ToolItem
-	FriendLinks  []FriendLink
-	Feedbacks    []Feedback
-	TopSites     []Site
-	CrawlSources     []CrawlSource
-	EditSource       *CrawlSource
-	EditChannel      *ResourceChannel
-	EditArticle      *Article
-	EditArticleBody  string
-	CrawlLogs        []CrawlLog
-	ResourceChannels []ResourceChannel
-	R2HasSecret      bool
-	SitemapInfo      SitemapStatus
-	GoldSpotsForm    []GoldSpotItem
-	HomeBannersForm  []HomeBanner
+	Submissions       []Submission
+	Articles          []Article
+	Softwares         []SoftwareItem
+	Tools             []ToolItem
+	FriendLinks       []FriendLink
+	Feedbacks         []Feedback
+	TopSites          []Site
+	CrawlSources      []CrawlSource
+	EditSource        *CrawlSource
+	EditChannel       *ResourceChannel
+	EditArticle       *Article
+	EditArticleBody   string
+	CrawlLogs         []CrawlLog
+	ResourceChannels  []ResourceChannel
+	R2HasSecret       bool
+	SitemapInfo       SitemapStatus
+	GoldSpotsForm     []GoldSpotItem
+	HomeBannersForm   []HomeBanner
+	GoldSlotSites     []Site
+	TopSlotSites      []Site
+	FeaturedSlotSites []Site
+	QuickSlotSites    []Site
+	ActiveHomeSlot    string
 
 	MonitorStatus     MonitorStatus
 	MonitorFilter     string
@@ -163,9 +168,16 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/sites/move", a.handleAdminSitesMove)
 	mux.HandleFunc("POST /admin/sites/reset-sort", a.handleAdminSitesResetSort)
 	mux.HandleFunc("POST /admin/api/sites/reorder", a.handleAdminSitesReorderAPI)
+	mux.HandleFunc("GET /admin/api/sites/search", a.handleAdminSitesSearchAPI)
 	mux.HandleFunc("POST /admin/sites/refresh-icon", a.handleAdminSitesRefreshIcon)
 	mux.HandleFunc("POST /admin/sites/warmup-icons", a.handleAdminSitesWarmupIcons)
 	mux.HandleFunc("POST /admin/api/fetch-favicon", a.handleAdminFetchFavicon)
+
+	mux.HandleFunc("POST /admin/home-slots/add", a.handleAdminHomeSlotsAdd)
+	mux.HandleFunc("POST /admin/home-slots/remove", a.handleAdminHomeSlotsRemove)
+	mux.HandleFunc("POST /admin/home-slots/move", a.handleAdminHomeSlotsMove)
+	mux.HandleFunc("POST /admin/home-slots/reset-sort", a.handleAdminHomeSlotsResetSort)
+	mux.HandleFunc("POST /admin/api/home-slots/reorder", a.handleAdminHomeSlotsReorderAPI)
 
 	mux.HandleFunc("GET /admin/categories", a.handleAdminCategories)
 	mux.HandleFunc("POST /admin/categories/save", a.handleAdminCategoriesSave)
@@ -429,15 +441,33 @@ func (a *App) handleAdminSites(w http.ResponseWriter, r *http.Request) {
 	catID, _ := strconv.Atoi(r.URL.Query().Get("cat"))
 	sec := strings.TrimSpace(r.URL.Query().Get("section"))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	all := a.store.SitesByCategory(catID, q)
-	if sec != "" {
-		var filtered []Site
-		for _, item := range all {
-			if item.Section == sec {
-				filtered = append(filtered, item)
+	var all []Site
+	if isValidHomeSlot(sec) {
+		slotSites := a.store.SitesByHomeSlot(sec)
+		ql := strings.ToLower(q)
+		for _, item := range slotSites {
+			if catID > 0 && item.CategoryID != catID {
+				continue
 			}
+			if ql != "" {
+				haystack := strings.ToLower(item.Name + " " + item.SubTitle + " " + item.Desc + " " + item.URL)
+				if !strings.Contains(haystack, ql) {
+					continue
+				}
+			}
+			all = append(all, item)
 		}
-		all = filtered
+	} else {
+		all = a.store.SitesByCategory(catID, q)
+		if sec == "normal" {
+			var filtered []Site
+			for _, item := range all {
+				if SiteHasSlot(item, "normal") {
+					filtered = append(filtered, item)
+				}
+			}
+			all = filtered
+		}
 	}
 	totalFiltered := len(all)
 	const perPage = 80
@@ -500,6 +530,12 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 	sortOrder, _ := strconv.Atoi(r.FormValue("sort_order"))
 	applyClicks := r.FormValue("clicks_set") == "1"
 
+	var homeSlots []string
+	sectionVal := r.FormValue("section")
+	if r.FormValue("home_slots_present") == "1" {
+		homeSlots = NormalizeHomeSlots(r.Form["home_slots"])
+		sectionVal = ""
+	}
 	site := Site{
 		ID:            id,
 		CategoryID:    catID,
@@ -507,7 +543,8 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 		SubTitle:      r.FormValue("sub_title"),
 		URL:           r.FormValue("url"),
 		Desc:          r.FormValue("desc"),
-		Section:       r.FormValue("section"),
+		Section:       sectionVal,
+		HomeSlots:     homeSlots,
 		Highlight:     r.FormValue("highlight"),
 		ShowIconInCat: r.FormValue("show_icon_in_cat") == "1",
 		IconText:      strings.TrimSpace(r.FormValue("icon_text")),
@@ -594,6 +631,22 @@ func (a *App) handleAdminSitesBatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.adminRedirect(w, r, ret, fmt.Sprintf("已批量修改 %d 个站点属性", n), "")
+	case "add_slot":
+		slot := strings.TrimSpace(r.FormValue("batch_slot"))
+		n, err := a.store.UpdateSitesHomeSlotBatch(ids, slot, true)
+		if err != nil {
+			a.adminRedirect(w, r, ret, "", err.Error())
+			return
+		}
+		a.adminRedirect(w, r, ret, fmt.Sprintf("已将 %d 个站点加入首页推荐位（普通分类仍完整保留）", n), "")
+	case "remove_slot":
+		slot := strings.TrimSpace(r.FormValue("batch_slot"))
+		n, err := a.store.UpdateSitesHomeSlotBatch(ids, slot, false)
+		if err != nil {
+			a.adminRedirect(w, r, ret, "", err.Error())
+			return
+		}
+		a.adminRedirect(w, r, ret, fmt.Sprintf("已将 %d 个站点从对应首页推荐位取消显示（普通分类不受影响）", n), "")
 	case "check_meta":
 		if a.monitor == nil {
 			a.adminRedirect(w, r, ret, "", "监控服务未初始化")
@@ -683,12 +736,21 @@ func (a *App) handleAdminSitesSort(w http.ResponseWriter, r *http.Request) {
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
 	order, _ := strconv.Atoi(r.FormValue("sort_order"))
+	slot := strings.TrimSpace(r.FormValue("slot"))
+	if slot == "" {
+		slot = strings.TrimSpace(r.FormValue("ret_section"))
+	}
 	ret := adminSitesReturnPath(r)
-	if err := a.store.SetSiteSortOrder(id, order); err != nil {
+	if isValidHomeSlot(slot) {
+		if err := a.store.SetSiteHomeSlotOrder(id, slot, order); err != nil {
+			a.adminRedirect(w, r, ret, "", err.Error())
+			return
+		}
+	} else if err := a.store.SetSiteSortOrder(id, order); err != nil {
 		a.adminRedirect(w, r, ret, "", err.Error())
 		return
 	}
-	msg := "已恢复按点击热度自动排序"
+	msg := "已恢复默认自动排序"
 	if order > 0 {
 		msg = fmt.Sprintf("已锁定手动排序位 #%d 并同步前台", order)
 	}
@@ -706,16 +768,21 @@ func (a *App) handleAdminSitesMove(w http.ResponseWriter, r *http.Request) {
 	sec := strings.TrimSpace(r.FormValue("ret_section"))
 	kw := strings.TrimSpace(r.FormValue("ret_q"))
 	ret := adminSitesReturnPath(r)
-	if err := a.store.MoveSiteInCategory(id, dir, catID, sec, kw); err != nil {
+	if isValidHomeSlot(sec) {
+		if err := a.store.MoveSiteInHomeSlot(id, sec, dir); err != nil {
+			a.adminRedirect(w, r, ret, "", err.Error())
+			return
+		}
+	} else if err := a.store.MoveSiteInCategory(id, dir, catID, sec, kw); err != nil {
 		a.adminRedirect(w, r, ret, "", err.Error())
 		return
 	}
 	msg := "站点排序位置已更新"
 	switch dir {
 	case "pin":
-		msg = "已将该站点置顶至当前分类第 1 位"
+		msg = "已将该站点置顶至第 1 位"
 	case "reset":
-		msg = "已取消手动排序位，恢复按点击热度自动排序"
+		msg = "已取消手动排序位，恢复默认排序"
 	}
 	a.adminRedirect(w, r, ret, msg, "")
 }
@@ -726,13 +793,20 @@ func (a *App) handleAdminSitesResetSort(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	catID, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("cat")))
+	sec := strings.TrimSpace(r.FormValue("ret_section"))
 	ret := adminSitesReturnPath(r)
-	n, err := a.store.ResetCategorySiteSort(catID)
+	var n int
+	var err error
+	if isValidHomeSlot(sec) {
+		n, err = a.store.ResetHomeSlotSort(sec)
+	} else {
+		n, err = a.store.ResetCategorySiteSort(catID)
+	}
 	if err != nil {
 		a.adminRedirect(w, r, ret, "", err.Error())
 		return
 	}
-	a.adminRedirect(w, r, ret, fmt.Sprintf("已清空 %d 个站点的手动位置，当前已全部按点击热度排序", n), "")
+	a.adminRedirect(w, r, ret, fmt.Sprintf("已清空 %d 个站点的手动位置，当前已恢复自动排序", n), "")
 }
 
 func (a *App) handleAdminSitesReorderAPI(w http.ResponseWriter, r *http.Request) {
@@ -745,13 +819,56 @@ func (a *App) handleAdminSitesReorderAPI(w http.ResponseWriter, r *http.Request)
 	if offset < 0 {
 		offset = 0
 	}
+	slot := strings.TrimSpace(r.FormValue("slot"))
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if len(ids) == 0 {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "缺少有效的站点 ID 序列"})
 		return
 	}
-	if err := a.store.ReorderSites(ids, offset); err != nil {
+	var err error
+	if slot != "" && !isValidHomeSlot(slot) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "无效推荐位"})
+		return
+	}
+	// 仅替换本页所选站点在原列表中的位置，避免第二页挤到第一页或覆盖其他推荐的顺序。
+	if r.FormValue("page_sort") == "1" {
+		var view []Site
+		if slot != "" {
+			view = a.store.SitesByHomeSlot(slot)
+		} else {
+			cat, _ := strconv.Atoi(r.FormValue("cat"))
+			view = a.store.SitesByCategory(cat, "")
+		}
+		selected := make(map[int]bool, len(ids))
+		for _, id := range ids {
+			selected[id] = true
+		}
+		ordered := make([]int, 0, len(view))
+		next := 0
+		for _, st := range view {
+			id := st.ID
+			if selected[id] {
+				id = ids[next]
+				next++
+			}
+			ordered = append(ordered, id)
+			if next == len(ids) {
+				break
+			}
+		}
+		if next != len(ids) {
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "站点列表已变化，请刷新后重试"})
+			return
+		}
+		ids, offset = ordered, 0
+	}
+	if isValidHomeSlot(slot) {
+		err = a.store.ReorderHomeSlotSites(slot, ids, offset)
+	} else {
+		err = a.store.ReorderSites(ids, offset)
+	}
+	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -774,16 +891,17 @@ func (a *App) handleAdminSitesRefreshIcon(w http.ResponseWriter, r *http.Request
 		a.adminRedirect(w, r, "/admin/sites", "", "站点不存在")
 		return
 	}
-	fname, _, _, err := a.favicon.FetchForURL(site.URL, true)
+	remoteURL, _, err := a.favicon.ResolveRemoteIconURL(site.URL, true)
 	if err != nil {
-		a.adminRedirect(w, r, "/admin/sites", "", "抓取「"+site.Name+"」图标失败："+err.Error())
+		_ = a.store.UpdateSiteIconURL(id, "")
+		a.adminRedirect(w, r, "/admin/sites", "", "未能获取到「"+site.Name+"」的远程 ICO，前台将自动使用短字图标显示："+err.Error())
 		return
 	}
-	if err := a.store.UpdateSiteIconURL(id, "/favicon-cache/"+fname); err != nil {
+	if err := a.store.UpdateSiteIconURL(id, remoteURL); err != nil {
 		a.adminRedirect(w, r, "/admin/sites", "", err.Error())
 		return
 	}
-	a.adminRedirect(w, r, "/admin/sites", "已成功更新「"+site.Name+"」的平台 ICO 图标", "")
+	a.adminRedirect(w, r, "/admin/sites", "已成功更新「"+site.Name+"」的远程 ICO 地址（不占本地存储）", "")
 }
 
 func (a *App) handleAdminSitesWarmupIcons(w http.ResponseWriter, r *http.Request) {
@@ -791,8 +909,8 @@ func (a *App) handleAdminSitesWarmupIcons(w http.ResponseWriter, r *http.Request
 	if !ok || !a.verifyAdminCSRF(w, r, sess) {
 		return
 	}
-	a.favicon.WarmupSites(a.store.SitesByCategory(0, ""))
-	a.adminRedirect(w, r, "/admin/sites", "已启动后台批量抓取平台 ICO 任务，稍后刷新即可查看最新缓存图标", "")
+	a.WarmupSites(a.store.SitesByCategory(0, ""))
+	a.adminRedirect(w, r, "/admin/sites", "已启动后台批量探测远程 ICO 任务（直接复用对方地址，抓不到自动显示短字图标）", "")
 }
 
 func (a *App) handleAdminFetchFavicon(w http.ResponseWriter, r *http.Request) {
@@ -807,16 +925,16 @@ func (a *App) handleAdminFetchFavicon(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "请输入以 http:// 或 https:// 开头的合法网址"})
 		return
 	}
-	fname, ct, src, err := a.favicon.FetchForURL(targetURL, true)
+	remoteURL, ct, err := a.favicon.ResolveRemoteIconURL(targetURL, true)
 	if err != nil {
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "未探测到对方 ICO，将自动复用短字图标：" + err.Error()})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":           true,
-		"icon_url":     "/favicon-cache/" + fname,
+		"icon_url":     remoteURL,
 		"content_type": ct,
-		"source":       src,
+		"source":       remoteURL,
 	})
 }
 
@@ -1378,31 +1496,163 @@ func (a *App) handleAdminPages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := a.baseAdminData(r, sess, "pages", "运营位与单页管理 - 技术导航后台")
-	spots := append([]GoldSpotItem(nil), data.Settings.GoldSpots...)
-	if len(spots) == 0 {
-		topSites := a.store.SitesBySection("top")
-		for i := 0; i < len(topSites) && i < 6; i++ {
-			s := topSites[i]
-			spots = append(spots, GoldSpotItem{
-				Name:    s.Name,
-				Desc:    s.Desc,
-				URL:     s.URL,
-				IconURL: fmt.Sprintf("/favicon/%d", s.ID),
-				SiteID:  s.ID,
-			})
+	data.GoldSlotSites = a.store.SitesByHomeSlot("gold")
+	data.TopSlotSites = a.store.SitesByHomeSlot("top")
+	data.FeaturedSlotSites = a.store.SitesByHomeSlot("featured")
+	data.QuickSlotSites = a.store.SitesByHomeSlot("quick")
+	activeSlot := strings.TrimSpace(r.URL.Query().Get("slot"))
+	if !isValidHomeSlot(activeSlot) {
+		activeSlot = "gold"
+	}
+	data.ActiveHomeSlot = activeSlot
+
+	var customSpots []GoldSpotItem
+	for _, sp := range data.Settings.GoldSpots {
+		if sp.SiteID == 0 {
+			customSpots = append(customSpots, sp)
 		}
 	}
-	for len(spots) < 6 {
-		spots = append(spots, GoldSpotItem{})
+	for len(customSpots) < 6 {
+		customSpots = append(customSpots, GoldSpotItem{})
 	}
 	banners := append([]HomeBanner(nil), data.Settings.HomeBanners...)
 	styles := []string{"blue", "center", "red"}
 	for len(banners) < 3 {
 		banners = append(banners, HomeBanner{LinkURL: "/ad.html", Style: styles[len(banners)%3]})
 	}
-	data.GoldSpotsForm = spots[:6]
+	data.GoldSpotsForm = customSpots[:6]
 	data.HomeBannersForm = banners[:3]
 	a.renderAdmin(w, "admin.html", data)
+}
+
+func (a *App) handleAdminSitesSearchAPI(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireAdmin(w, r); !ok {
+		return
+	}
+	catID, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("cat")))
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	all := a.store.SitesByCategory(catID, q)
+	if len(all) > 30 {
+		all = all[:30]
+	}
+	cats := a.store.Categories()
+	catNames := make(map[int]string, len(cats))
+	for _, c := range cats {
+		catNames[c.ID] = c.Name
+	}
+	type searchRow struct {
+		ID           int      `json:"id"`
+		Name         string   `json:"name"`
+		URL          string   `json:"url"`
+		CategoryName string   `json:"category_name"`
+		IconURL      string   `json:"icon_url"`
+		FallbackIcon string   `json:"fallback_icon"`
+		HomeSlots    []string `json:"home_slots"`
+	}
+	items := make([]searchRow, 0, len(all))
+	for _, s := range all {
+		ico := fmt.Sprintf("/favicon/%d", s.ID)
+		if isSafeHTTPURL(s.IconURL) {
+			ico = s.IconURL
+		}
+		items = append(items, searchRow{
+			ID:           s.ID,
+			Name:         s.Name,
+			URL:          s.URL,
+			CategoryName: catNames[s.CategoryID],
+			IconURL:      ico,
+			FallbackIcon: textIconPath(firstShortLabel(s.IconText, firstShortLabel(s.Name, "站")), s.IconBg),
+			HomeSlots:    s.HomeSlots,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": items})
+}
+
+func (a *App) handleAdminHomeSlotsAdd(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	slot := strings.TrimSpace(r.FormValue("slot"))
+	siteID, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("site_id")))
+	ret := "/admin/pages?slot=" + url.QueryEscape(slot)
+	if err := a.store.AddSiteToHomeSlot(siteID, slot); err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, ret, "已加入该首页推荐位（原普通分类与榜单继续保留）", "")
+}
+
+func (a *App) handleAdminHomeSlotsRemove(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	slot := strings.TrimSpace(r.FormValue("slot"))
+	siteID, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("site_id")))
+	ret := "/admin/pages?slot=" + url.QueryEscape(slot)
+	if err := a.store.RemoveSiteFromHomeSlot(siteID, slot); err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, ret, "已取消在该推荐位显示（普通分类与榜单仍完整保留）", "")
+}
+
+func (a *App) handleAdminHomeSlotsMove(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	slot := strings.TrimSpace(r.FormValue("slot"))
+	siteID, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("site_id")))
+	dir := strings.TrimSpace(r.FormValue("dir"))
+	ret := "/admin/pages?slot=" + url.QueryEscape(slot)
+	if err := a.store.MoveSiteInHomeSlot(siteID, slot, dir); err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, ret, "推荐位排序已更新并同步首页", "")
+}
+
+func (a *App) handleAdminHomeSlotsResetSort(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	slot := strings.TrimSpace(r.FormValue("slot"))
+	ret := "/admin/pages?slot=" + url.QueryEscape(slot)
+	n, err := a.store.ResetHomeSlotSort(slot)
+	if err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, ret, fmt.Sprintf("已恢复该推荐位 %d 个站点的默认权重排序", n), "")
+}
+
+func (a *App) handleAdminHomeSlotsReorderAPI(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	slot := strings.TrimSpace(r.FormValue("slot"))
+	ids := parseIDCSV(r.FormValue("ids"))
+	offset, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("offset")))
+	if offset < 0 {
+		offset = 0
+	}
+	if !isValidHomeSlot(slot) || len(ids) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "推荐位或站点 ID 序列无效"})
+		return
+	}
+	if err := a.store.ReorderHomeSlotSites(slot, ids, offset); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	orders := make(map[string]int, len(ids))
+	for i, id := range ids {
+		orders[strconv.Itoa(id)] = offset + i + 1
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "orders": orders})
 }
 
 func (a *App) handleAdminPromoSave(w http.ResponseWriter, r *http.Request) {
@@ -1800,8 +2050,8 @@ func (a *App) handleAdminChannelsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if ch.IconURL == "" && isSafeHTTPURL(ch.SourceURL) {
 		go func(chID int, target string) {
-			if fname, _, _, ferr := a.favicon.FetchForURL(target, false); ferr == nil && fname != "" {
-				_ = a.store.UpdateResourceChannelIconURL(chID, "/favicon-cache/"+fname)
+			if remoteURL, _, ferr := a.favicon.ResolveRemoteIconURL(target, false); ferr == nil && isSafeHTTPURL(remoteURL) {
+				_ = a.store.UpdateResourceChannelIconURL(chID, remoteURL)
 			}
 		}(ch.ID, ch.SourceURL)
 	}
@@ -1847,16 +2097,17 @@ func (a *App) handleAdminChannelsRefreshIcon(w http.ResponseWriter, r *http.Requ
 		a.adminRedirect(w, r, "/admin/content", "", "目录「"+ch.Name+"」尚未填写采集/来源网址，无法自动抓取 ICO")
 		return
 	}
-	fname, _, _, err := a.favicon.FetchForURL(targetURL, true)
+	remoteURL, _, err := a.favicon.ResolveRemoteIconURL(targetURL, true)
 	if err != nil {
-		a.adminRedirect(w, r, "/admin/content", "", "抓取「"+ch.Name+"」图标失败："+err.Error())
+		_ = a.store.UpdateResourceChannelIconURL(id, "")
+		a.adminRedirect(w, r, "/admin/content", "未能从「"+ch.Name+"」获取到远程 ICO，将自动显示短字图标", "")
 		return
 	}
-	if err := a.store.UpdateResourceChannelIconURL(id, "/favicon-cache/"+fname); err != nil {
+	if err := a.store.UpdateResourceChannelIconURL(id, remoteURL); err != nil {
 		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
-	a.adminRedirect(w, r, "/admin/content", "已成功获取目录「"+ch.Name+"」的平台 ICO 图标", "")
+	a.adminRedirect(w, r, "/admin/content", "已获取目录「"+ch.Name+"」的远程 ICO 地址（直接复用对方图标）", "")
 }
 
 func crawlSourceFromForm(r *http.Request) CrawlSource {
@@ -1917,8 +2168,8 @@ func (a *App) handleAdminCrawlerSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if src.IconURL == "" && isSafeHTTPURL(src.URL) {
 		go func(srcID int, target string) {
-			if fname, _, _, ferr := a.favicon.FetchForURL(target, false); ferr == nil && fname != "" {
-				_ = a.store.UpdateCrawlSourceIconURL(srcID, "/favicon-cache/"+fname)
+			if remoteURL, _, ferr := a.favicon.ResolveRemoteIconURL(target, false); ferr == nil && isSafeHTTPURL(remoteURL) {
+				_ = a.store.UpdateCrawlSourceIconURL(srcID, remoteURL)
 			}
 		}(src.ID, src.URL)
 	}
@@ -1936,16 +2187,17 @@ func (a *App) handleAdminCrawlerRefreshIcon(w http.ResponseWriter, r *http.Reque
 		a.adminRedirect(w, r, "/admin/crawler", "", "资源抓取信源不存在")
 		return
 	}
-	fname, _, _, err := a.favicon.FetchForURL(src.URL, true)
+	remoteURL, _, err := a.favicon.ResolveRemoteIconURL(src.URL, true)
 	if err != nil {
-		a.adminRedirect(w, r, "/admin/crawler", "", "抓取「"+src.Name+"」图标失败："+err.Error())
+		_ = a.store.UpdateCrawlSourceIconURL(id, "")
+		a.adminRedirect(w, r, "/admin/crawler", "未能获取到「"+src.Name+"」的远程 ICO，将自动显示短字图标", "")
 		return
 	}
-	if err := a.store.UpdateCrawlSourceIconURL(id, "/favicon-cache/"+fname); err != nil {
+	if err := a.store.UpdateCrawlSourceIconURL(id, remoteURL); err != nil {
 		a.adminRedirect(w, r, "/admin/crawler", "", err.Error())
 		return
 	}
-	a.adminRedirect(w, r, "/admin/crawler", "已成功获取「"+src.Name+"」的平台 ICO 图标", "")
+	a.adminRedirect(w, r, "/admin/crawler", "已获取「"+src.Name+"」的远程 ICO 地址（已同步前台文章资源目录）", "")
 }
 
 func (a *App) handleAdminCrawlerWarmupIcons(w http.ResponseWriter, r *http.Request) {
@@ -2056,7 +2308,55 @@ func (a *App) handleAdminCrawlerPreview(w http.ResponseWriter, r *http.Request) 
 
 func parseAdminTemplates() (map[string]*template.Template, error) {
 	funcs := template.FuncMap{
-		"add": func(a, b int) int { return a + b },
+		"add":     func(a, b int) int { return a + b },
+		"hasSlot": SiteHasSlot,
+		"slotOrder": func(s Site, slot string) int {
+			return siteSlotOrderValue(s, slot)
+		},
+		"siteIconURL": func(s Site) string {
+			if isSafeHTTPURL(s.IconURL) {
+				return s.IconURL
+			}
+			return fmt.Sprintf("/favicon/%d", s.ID)
+		},
+		"siteFallbackIcon": func(s Site) string {
+			return textIconPath(firstShortLabel(s.IconText, firstShortLabel(s.Name, "站")), s.IconBg)
+		},
+		"channelIconURL": func(ch ResourceChannel) string {
+			if isSafeHTTPURL(ch.IconURL) {
+				return ch.IconURL
+			}
+			if isSafeHTTPURL(ch.SourceURL) {
+				return fmt.Sprintf("/channel-favicon/%d", ch.ID)
+			}
+			bg := "#20c4ab"
+			if ch.Mode == "third_party" {
+				bg = "#087ee1"
+			}
+			return textIconPath(firstShortLabel(ch.Name, "源"), bg)
+		},
+		"channelFallbackIcon": func(ch ResourceChannel) string {
+			bg := "#20c4ab"
+			if ch.Mode == "third_party" {
+				bg = "#087ee1"
+			}
+			return textIconPath(firstShortLabel(ch.Name, "源"), bg)
+		},
+		"crawlerIconURL": func(src CrawlSource) string {
+			if isSafeHTTPURL(src.IconURL) {
+				return src.IconURL
+			}
+			if isSafeHTTPURL(src.URL) {
+				return fmt.Sprintf("/crawler-favicon/%d", src.ID)
+			}
+			return textIconPath(firstShortLabel(src.Name, "源"), "#0ea5e9")
+		},
+		"crawlerFallbackIcon": func(src CrawlSource) string {
+			return textIconPath(firstShortLabel(src.Name, "源"), "#0ea5e9")
+		},
+		"textIconURL": func(text, bg string) string {
+			return textIconPath(text, bg)
+		},
 	}
 	names := []string{"admin_login.html", "admin.html"}
 	out := make(map[string]*template.Template, len(names))

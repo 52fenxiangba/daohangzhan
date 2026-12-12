@@ -40,7 +40,7 @@
       <article class="cat-big-card {{if and (eq $.Query "") (ge $idx 15)}}is-hidden-card{{end}}" data-idx="{{$idx}}">
         <a href="{{siteDetailURL $s}}">
           <div class="cat-big-logo">
-            <span class="cat-logo-ico-wrap"><img src="/favicon/{{$s.ID}}" alt="{{$s.Name}}" loading="lazy"></span>
+            <span class="cat-logo-ico-wrap"><img src="{{siteIconURL $s}}" alt="{{$s.Name}}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon $s}}';"></span>
             <div class="cat-logo-text">
               <strong>{{$s.Name}}</strong>
               <small>{{hostOf $s.URL}}</small>
@@ -52,11 +52,13 @@
           <p class="introduce">{{$s.Desc}}</p>
           <div class="cat-card-foot">
             <span class="cat-card-heat">热度 {{$s.TotalClicks}}</span>
-            {{if eq $s.Section "top"}}
+            {{if hasSlot $s "gold"}}
+            <span class="cat-card-tag is-top">黄金推荐</span>
+            {{else if hasSlot $s "top"}}
             <span class="cat-card-tag is-top">精选置顶</span>
-            {{else if eq $s.Section "featured"}}
+            {{else if hasSlot $s "featured"}}
             <span class="cat-card-tag is-feat">编辑推荐</span>
-            {{else if eq $s.Section "quick"}}
+            {{else if hasSlot $s "quick"}}
             <span class="cat-card-tag is-quick">名录速达</span>
             {{else}}
             <span class="cat-card-tag">直达详情</span>

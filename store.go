@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,6 +23,8 @@ const (
 	currentSchemaVersion    = 2
 	seedPackQQDHTX          = "qqdhtx-20261212"
 	seedPackActivityChannel = "activity-channel-20261212"
+	seedPackHomeSlots       = "home-slots-v1"
+	seedPackRemoteIcons     = "remote-icons-v1"
 	defaultContactInfo      = "52fenxiangba@gamil.com"
 	defaultSiteHost         = "daohang.52fxb.com"
 	defaultSiteBaseURL      = "https://daohang.52fxb.com"
@@ -35,36 +38,38 @@ type Category struct {
 
 // Site 表示被收录的单个网址导航条目。
 type Site struct {
-	ID            int    `json:"id"`
-	CategoryID    int    `json:"category_id"`
-	Name          string `json:"name"`
-	SubTitle      string `json:"sub_title"`
-	URL           string `json:"url"`
-	Desc          string `json:"desc"`
-	Section       string `json:"section"`        // "top" | "featured" | "normal"
-	Highlight     string `json:"highlight"`      // "" | "red" | "pink"
-	ShowIconInCat bool   `json:"show_icon_in_cat"`
-	IconText      string `json:"icon_text"`
-	IconBg        string `json:"icon_bg"`
-	IconURL       string `json:"icon_url,omitempty"`
-	Rating        int    `json:"rating"`
-	Language      string `json:"language"`
-	QQ            string `json:"qq"`
-	AddedAt       string `json:"added_at"`
-	TodayClicks   int    `json:"today_clicks"`
-	MonthClicks   int    `json:"month_clicks"`
-	TotalClicks   int    `json:"total_clicks"`
-	BaiduWeight   int    `json:"baidu_weight"`
-	SogouWeight   int    `json:"sogou_weight"`
-	GoogleWeight  int    `json:"google_weight"`
-	Trend         []int  `json:"trend"`
-	TrendDate     string `json:"trend_date,omitempty"`
-	SortOrder     int    `json:"sort_order,omitempty"` // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
-	LinkStatus    string `json:"link_status,omitempty"` // ""=未检测 | "ok" | "dead"
-	HTTPStatus    int    `json:"http_status,omitempty"`
-	LastCheckedAt string `json:"last_checked_at,omitempty"`
-	LinkError     string `json:"link_error,omitempty"`
-	MetaFetched   bool   `json:"meta_fetched,omitempty"`
+	ID            int            `json:"id"`
+	CategoryID    int            `json:"category_id"`
+	Name          string         `json:"name"`
+	SubTitle      string         `json:"sub_title"`
+	URL           string         `json:"url"`
+	Desc          string         `json:"desc"`
+	Section       string         `json:"section"` // 兼容旧字段："top" | "featured" | "quick" | "normal"
+	HomeSlots     []string       `json:"home_slots,omitempty"`
+	SlotOrders    map[string]int `json:"slot_orders,omitempty"`
+	Highlight     string         `json:"highlight"` // "" | "red" | "pink"
+	ShowIconInCat bool           `json:"show_icon_in_cat"`
+	IconText      string         `json:"icon_text"`
+	IconBg        string         `json:"icon_bg"`
+	IconURL       string         `json:"icon_url,omitempty"`
+	Rating        int            `json:"rating"`
+	Language      string         `json:"language"`
+	QQ            string         `json:"qq"`
+	AddedAt       string         `json:"added_at"`
+	TodayClicks   int            `json:"today_clicks"`
+	MonthClicks   int            `json:"month_clicks"`
+	TotalClicks   int            `json:"total_clicks"`
+	BaiduWeight   int            `json:"baidu_weight"`
+	SogouWeight   int            `json:"sogou_weight"`
+	GoogleWeight  int            `json:"google_weight"`
+	Trend         []int          `json:"trend"`
+	TrendDate     string         `json:"trend_date,omitempty"`
+	SortOrder     int            `json:"sort_order,omitempty"`  // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
+	LinkStatus    string         `json:"link_status,omitempty"` // ""=未检测 | "ok" | "dead"
+	HTTPStatus    int            `json:"http_status,omitempty"`
+	LastCheckedAt string         `json:"last_checked_at,omitempty"`
+	LinkError     string         `json:"link_error,omitempty"`
+	MetaFetched   bool           `json:"meta_fetched,omitempty"`
 }
 
 // SiteMonitorUpdate 表示单个站点的存活检测与 SEO 元信息抓取回写结果。
@@ -217,11 +222,13 @@ type CrawledItem struct {
 
 // ArticleSourceNav 表示前台文章资源页左侧动态来源导航项。
 type ArticleSourceNav struct {
-	Name    string
-	Mode    string // "local" | "third_party"
-	Count   int
-	SiteID  int
-	IconURL string
+	Name     string
+	Mode     string // "local" | "third_party"
+	Count    int
+	SiteID   int
+	IconURL  string
+	IconText string
+	IconBg   string
 }
 
 // ToolItem 表示免费在线工具项。
@@ -274,11 +281,13 @@ type SinglePageConfig struct {
 
 // GoldSpotItem 表示首页「黄金推荐位」单条配置。
 type GoldSpotItem struct {
-	Name    string `json:"name"`
-	Desc    string `json:"desc"`
-	URL     string `json:"url"`
-	IconURL string `json:"icon_url,omitempty"`
-	SiteID  int    `json:"site_id,omitempty"`
+	Name     string `json:"name"`
+	Desc     string `json:"desc"`
+	URL      string `json:"url"`
+	IconURL  string `json:"icon_url,omitempty"`
+	IconText string `json:"icon_text,omitempty"`
+	IconBg   string `json:"icon_bg,omitempty"`
+	SiteID   int    `json:"site_id,omitempty"`
 }
 
 // HomeBanner 表示首页顶部三列广告横幅单项配置。
@@ -357,24 +366,24 @@ type DashboardStats struct {
 
 // StoreData 为 JSON 文件持久化的完整数据结构。
 type StoreData struct {
-	SchemaVersion    int               `json:"schema_version,omitempty"`
-	Settings         SiteSettings      `json:"settings"`
-	Categories       []Category        `json:"categories"`
-	Sites            []Site            `json:"sites"`
-	Softwares        []SoftwareItem    `json:"softwares"`
-	Articles         []Article         `json:"articles"`
-	Tools            []ToolItem        `json:"tools"`
-	FriendLinks      []FriendLink      `json:"friend_links"`
-	Submissions      []Submission      `json:"submissions"`
-	Feedbacks        []Feedback        `json:"feedbacks"`
+	SchemaVersion       int               `json:"schema_version,omitempty"`
+	Settings            SiteSettings      `json:"settings"`
+	Categories          []Category        `json:"categories"`
+	Sites               []Site            `json:"sites"`
+	Softwares           []SoftwareItem    `json:"softwares"`
+	Articles            []Article         `json:"articles"`
+	Tools               []ToolItem        `json:"tools"`
+	FriendLinks         []FriendLink      `json:"friend_links"`
+	Submissions         []Submission      `json:"submissions"`
+	Feedbacks           []Feedback        `json:"feedbacks"`
 	CrawlSources        []CrawlSource     `json:"crawl_sources,omitempty"`
 	CrawlLogs           []CrawlLog        `json:"crawl_logs,omitempty"`
 	ResourceChannels    []ResourceChannel `json:"resource_channels,omitempty"`
 	ChannelsInitialized bool              `json:"channels_initialized,omitempty"`
 	AppliedSeedPacks    []string          `json:"applied_seed_packs,omitempty"`
 	BaseToday           int               `json:"base_today"`
-	BaseMonth        int               `json:"base_month"`
-	BaseTotal        int               `json:"base_total"`
+	BaseMonth           int               `json:"base_month"`
+	BaseTotal           int               `json:"base_total"`
 }
 
 // Store 管理导航站的内存索引与 JSON 文件落盘。
@@ -406,6 +415,7 @@ func NewStore(filePath string) (*Store, error) {
 		}
 	}
 	s.data = defaultSeedData()
+	s.migrateDefaultsLocked()
 	if filePath != "" {
 		if err := s.saveLocked(); err != nil {
 			return nil, err
@@ -489,10 +499,6 @@ func (s *Store) migrateDefaultsLocked() bool {
 	// 已上线运行的服务器绝对保留用户已增删改的站点、分类、工具、文章与抓取源，绝不覆盖或复活已删除项。
 	isLegacyPreExpansion := s.data.SchemaVersion == 0 && len(s.data.Sites) < 500
 	if isLegacyPreExpansion {
-		toolByID := make(map[string]ToolItem, len(seed.Tools))
-		for _, t := range seed.Tools {
-			toolByID[t.ID] = t
-		}
 		hasToolURL := false
 		for _, t := range s.data.Tools {
 			if strings.TrimSpace(t.URL) != "" {
@@ -512,12 +518,6 @@ func (s *Store) migrateDefaultsLocked() bool {
 					}
 					s.data.Tools[i].ShortName = string(runes)
 					changed = true
-				}
-				if strings.TrimSpace(s.data.Tools[i].IconURL) == "" {
-					if def, ok := toolByID[s.data.Tools[i].ID]; ok && def.IconURL != "" {
-						s.data.Tools[i].IconURL = def.IconURL
-						changed = true
-					}
 				}
 			}
 		}
@@ -649,6 +649,104 @@ func (s *Store) migrateDefaultsLocked() bool {
 			s.data.ResourceChannels = append([]ResourceChannel{actCh}, s.data.ResourceChannels...)
 		}
 		s.data.AppliedSeedPacks = append(s.data.AppliedSeedPacks, seedPackActivityChannel)
+		changed = true
+	}
+
+	// 一次性无损迁移旧版单选 Section 与黄金推荐位为多选 HomeSlots（不移出普通分类；取消后重启绝不复活）
+	if !hasSeedPack(s.data.AppliedSeedPacks, seedPackHomeSlots) {
+		idxByID := make(map[int]int, len(s.data.Sites))
+		for i := range s.data.Sites {
+			idxByID[s.data.Sites[i].ID] = i
+			sec := strings.TrimSpace(s.data.Sites[i].Section)
+			if isValidHomeSlot(sec) && len(s.data.Sites[i].HomeSlots) == 0 {
+				s.data.Sites[i].HomeSlots = append(s.data.Sites[i].HomeSlots, sec)
+			}
+			s.data.Sites[i].HomeSlots = NormalizeHomeSlots(s.data.Sites[i].HomeSlots)
+		}
+		var customGold []GoldSpotItem
+		goldAssigned := 0
+		for ord, sp := range s.data.Settings.GoldSpots {
+			if sp.SiteID > 0 {
+				if idx, ok := idxByID[sp.SiteID]; ok {
+					if !SiteHasSlot(s.data.Sites[idx], "gold") {
+						s.data.Sites[idx].HomeSlots = NormalizeHomeSlots(append(s.data.Sites[idx].HomeSlots, "gold"))
+					}
+					if s.data.Sites[idx].SlotOrders == nil {
+						s.data.Sites[idx].SlotOrders = make(map[string]int)
+					}
+					s.data.Sites[idx].SlotOrders["gold"] = ord + 1
+					goldAssigned++
+				}
+				continue
+			}
+			customGold = append(customGold, sp)
+		}
+		if goldAssigned == 0 && len(customGold) == 0 {
+			var topCands []Site
+			for _, st := range s.data.Sites {
+				if SiteHasSlot(st, "top") {
+					topCands = append(topCands, st)
+				}
+			}
+			sortSitesByAuthority(topCands)
+			for i := 0; i < len(topCands) && i < 6; i++ {
+				if idx, ok := idxByID[topCands[i].ID]; ok {
+					s.data.Sites[idx].HomeSlots = NormalizeHomeSlots(append(s.data.Sites[idx].HomeSlots, "gold"))
+					if s.data.Sites[idx].SlotOrders == nil {
+						s.data.Sites[idx].SlotOrders = make(map[string]int)
+					}
+					s.data.Sites[idx].SlotOrders["gold"] = i + 1
+				}
+			}
+		}
+		s.data.Settings.GoldSpots = customGold
+		s.data.AppliedSeedPacks = append(s.data.AppliedSeedPacks, seedPackHomeSlots)
+		changed = true
+	}
+
+	// 一次性无损清理历史本地 /favicon-cache 与目录/抓取源遗留串图路径，改为纯远程 URL
+	for i, tool := range s.data.Tools {
+		if !isValidManagedIconURL(tool.IconURL) {
+			s.data.Tools[i].IconURL = ""
+			changed = true
+		}
+	}
+	for i, spot := range s.data.Settings.GoldSpots {
+		if spot.IconURL != "" && !isSafeHTTPURL(spot.IconURL) {
+			s.data.Settings.GoldSpots[i].IconURL = ""
+			changed = true
+		}
+	}
+	if !hasSeedPack(s.data.AppliedSeedPacks, seedPackRemoteIcons) {
+		for i := range s.data.Sites {
+			if !isSafeHTTPURL(s.data.Sites[i].IconURL) {
+				s.data.Sites[i].IconURL = ""
+			}
+		}
+		for i := range s.data.ResourceChannels {
+			if !isSafeHTTPURL(s.data.ResourceChannels[i].IconURL) {
+				s.data.ResourceChannels[i].IconURL = ""
+			}
+		}
+		for i := range s.data.CrawlSources {
+			if !isSafeHTTPURL(s.data.CrawlSources[i].IconURL) {
+				s.data.CrawlSources[i].IconURL = ""
+			}
+		}
+		srcIconByName := make(map[string]string, len(s.data.CrawlSources))
+		for _, src := range s.data.CrawlSources {
+			if isSafeHTTPURL(src.IconURL) {
+				srcIconByName[src.Name] = src.IconURL
+			}
+		}
+		for i := range s.data.ResourceChannels {
+			if s.data.ResourceChannels[i].IconURL == "" {
+				if u, ok := srcIconByName[s.data.ResourceChannels[i].Name]; ok {
+					s.data.ResourceChannels[i].IconURL = u
+				}
+			}
+		}
+		s.data.AppliedSeedPacks = append(s.data.AppliedSeedPacks, seedPackRemoteIcons)
 		changed = true
 	}
 
@@ -912,8 +1010,6 @@ func isSafeAssetOrHTTPURL(raw string) bool {
 	}
 	return strings.HasPrefix(raw, "/media/") ||
 		strings.HasPrefix(raw, "/static/") ||
-		strings.HasPrefix(raw, "/favicon/") ||
-		strings.HasPrefix(raw, "/favicon-cache/") ||
 		isSafeHTTPURL(raw)
 }
 
@@ -945,7 +1041,7 @@ func (s *Store) UpdateHomePromo(label, actionText, actionURL string, spots []Gol
 			return fmt.Errorf("黄金推荐位「%s」名称与跳转链接不能为空且须合法", name)
 		}
 		ico := strings.TrimSpace(sp.IconURL)
-		if !isSafeAssetOrHTTPURL(ico) {
+		if ico != "" && !isSafeHTTPURL(ico) {
 			return fmt.Errorf("黄金推荐位「%s」图标地址不合法", name)
 		}
 		cleanSpots = append(cleanSpots, GoldSpotItem{
@@ -1225,13 +1321,134 @@ func sortSitesByRankAndClicks(list []Site) {
 	})
 }
 
-func (s *Store) SitesBySection(section string) []Site {
+var homeSlotOrder = []string{"gold", "top", "featured", "quick"}
+
+func isValidHomeSlot(slot string) bool {
+	switch slot {
+	case "gold", "top", "featured", "quick":
+		return true
+	}
+	return false
+}
+
+func NormalizeHomeSlots(slots []string) []string {
+	if len(slots) == 0 {
+		return nil
+	}
+	set := make(map[string]bool, len(slots))
+	for _, s := range slots {
+		v := strings.TrimSpace(s)
+		if isValidHomeSlot(v) {
+			set[v] = true
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for _, slot := range homeSlotOrder {
+		if set[slot] {
+			out = append(out, slot)
+		}
+	}
+	return out
+}
+
+func SiteHasSlot(site Site, slot string) bool {
+	if slot == "normal" {
+		return len(site.HomeSlots) == 0
+	}
+	for _, s := range site.HomeSlots {
+		if s == slot {
+			return true
+		}
+	}
+	return false
+}
+
+func syncLegacySection(site *Site) {
+	site.HomeSlots = NormalizeHomeSlots(site.HomeSlots)
+	for _, pref := range []string{"top", "featured", "quick"} {
+		if SiteHasSlot(*site, pref) {
+			site.Section = pref
+			return
+		}
+	}
+	if SiteHasSlot(*site, "gold") {
+		site.Section = "gold"
+		return
+	}
+	site.Section = "normal"
+}
+
+func siteSlotOrderValue(site Site, slot string) int {
+	if site.SlotOrders != nil {
+		if ord, ok := site.SlotOrders[slot]; ok && ord > 0 {
+			return ord
+		}
+	}
+	return 0
+}
+
+func sortSitesBySlot(list []Site, slot string) {
+	sort.SliceStable(list, func(i, j int) bool {
+		oi := siteSlotOrderValue(list[i], slot)
+		oj := siteSlotOrderValue(list[j], slot)
+		if (oi > 0) != (oj > 0) {
+			return oi > 0
+		}
+		if oi > 0 && oj > 0 && oi != oj {
+			return oi < oj
+		}
+		si := siteAuthorityScore(list[i])
+		sj := siteAuthorityScore(list[j])
+		if si != sj {
+			return si > sj
+		}
+		if list[i].TotalClicks != list[j].TotalClicks {
+			return list[i].TotalClicks > list[j].TotalClicks
+		}
+		return list[i].ID < list[j].ID
+	})
+}
+
+// 站点列表会在解锁后渲染，排序映射和推荐位切片不能与写入方共享。
+func siteSnapshot(item Site) Site {
+	item.SlotOrders = maps.Clone(item.SlotOrders)
+	item.HomeSlots = append([]string(nil), item.HomeSlots...)
+	return item
+}
+
+func (s *Store) SitesByHomeSlot(slot string) []Site {
+	if !isValidHomeSlot(slot) {
+		return nil
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []Site
 	for _, item := range s.data.Sites {
-		if item.Section == section {
-			out = append(out, item)
+		if SiteHasSlot(item, slot) {
+			out = append(out, siteSnapshot(item))
+		}
+	}
+	sortSitesBySlot(out, slot)
+	return out
+}
+
+func (s *Store) SitesBySection(section string) []Site {
+	if isValidHomeSlot(section) {
+		return s.SitesByHomeSlot(section)
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []Site
+	for _, item := range s.data.Sites {
+		if section == "normal" {
+			if SiteHasSlot(item, "normal") {
+				out = append(out, siteSnapshot(item))
+			}
+		} else if item.Section == section {
+			out = append(out, siteSnapshot(item))
 		}
 	}
 	sortSitesByAuthority(out)
@@ -1253,7 +1470,7 @@ func (s *Store) SitesByCategory(catID int, query string) []Site {
 				continue
 			}
 		}
-		out = append(out, item)
+		out = append(out, siteSnapshot(item))
 	}
 	sortSitesByRankAndClicks(out)
 	return out
@@ -1265,7 +1482,7 @@ func (s *Store) CategoryPreviewSites(catID int, limit int) []Site {
 	var out []Site
 	for _, item := range s.data.Sites {
 		if item.CategoryID == catID {
-			out = append(out, item)
+			out = append(out, siteSnapshot(item))
 		}
 	}
 	sortSitesByRankAndClicks(out)
@@ -1280,7 +1497,7 @@ func (s *Store) SiteByID(id int) (Site, bool) {
 	defer s.mu.RUnlock()
 	for _, item := range s.data.Sites {
 		if item.ID == id {
-			return item, true
+			return siteSnapshot(item), true
 		}
 	}
 	return Site{}, false
@@ -1327,8 +1544,13 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 	if site.Name == "" || !isSafeHTTPURL(site.URL) {
 		return Site{}, errors.New("站点名称不能为空，且网址必须为合法 http/https 地址")
 	}
-	if site.Section != "top" && site.Section != "featured" && site.Section != "quick" {
+	if len(site.HomeSlots) > 0 {
+		syncLegacySection(&site)
+	} else if isValidHomeSlot(site.Section) {
+		site.HomeSlots = []string{site.Section}
+	} else {
 		site.Section = "normal"
+		site.HomeSlots = nil
 	}
 	if site.Highlight != "red" && site.Highlight != "pink" {
 		site.Highlight = ""
@@ -1341,7 +1563,7 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 		site.IconBg = "#20c4ab"
 	}
 	site.IconURL = strings.TrimSpace(site.IconURL)
-	if site.IconURL != "" && !strings.HasPrefix(site.IconURL, "/favicon-cache/") && !isSafeHTTPURL(site.IconURL) {
+	if site.IconURL != "" && !isSafeHTTPURL(site.IconURL) {
 		site.IconURL = ""
 	}
 	if site.Rating < 1 || site.Rating > 5 {
@@ -1366,6 +1588,9 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 		for i := range s.data.Sites {
 			if s.data.Sites[i].ID == site.ID {
 				old := s.data.Sites[i]
+				if site.URL != old.URL && site.IconURL == old.IconURL {
+					site.IconURL = ""
+				}
 				site.AddedAt = old.AddedAt
 				if overrideClicks {
 					if site.TodayClicks < 0 {
@@ -1389,6 +1614,17 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 				}
 				if site.QQ == "" {
 					site.QQ = old.QQ
+				}
+				if len(old.SlotOrders) > 0 {
+					keptOrders := make(map[string]int, len(old.SlotOrders))
+					for k, v := range old.SlotOrders {
+						if SiteHasSlot(site, k) && v > 0 {
+							keptOrders[k] = v
+						}
+					}
+					if len(keptOrders) > 0 {
+						site.SlotOrders = keptOrders
+					}
 				}
 				if strings.TrimSpace(site.URL) == strings.TrimSpace(old.URL) {
 					site.LinkStatus = old.LinkStatus
@@ -1534,8 +1770,15 @@ func (s *Store) UpdateSitesBatch(ids []int, section, highlight, showIconMode str
 		if !idSet[s.data.Sites[i].ID] {
 			continue
 		}
-		if section == "top" || section == "featured" || section == "quick" || section == "normal" {
-			s.data.Sites[i].Section = section
+		if section == "normal" {
+			s.data.Sites[i].HomeSlots = nil
+			s.data.Sites[i].SlotOrders = nil
+			s.data.Sites[i].Section = "normal"
+		} else if isValidHomeSlot(section) {
+			if !SiteHasSlot(s.data.Sites[i], section) {
+				s.data.Sites[i].HomeSlots = append(s.data.Sites[i].HomeSlots, section)
+			}
+			syncLegacySection(&s.data.Sites[i])
 		}
 		switch highlight {
 		case "none":
@@ -1558,6 +1801,287 @@ func (s *Store) UpdateSitesBatch(ids []int, section, highlight, showIconMode str
 		return 0, errors.New("未匹配到任何有效站点")
 	}
 	return updated, s.saveLocked()
+}
+
+func (s *Store) UpdateSitesHomeSlotBatch(ids []int, slot string, add bool) (int, error) {
+	if len(ids) == 0 {
+		return 0, errors.New("请先勾选要操作的站点")
+	}
+	if slot != "all" && !isValidHomeSlot(slot) {
+		return 0, errors.New("无效的首页推荐位")
+	}
+	if add && slot == "all" {
+		return 0, errors.New("请选择具体的推荐位")
+	}
+	idSet := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			idSet[id] = true
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	updated := 0
+	for i := range s.data.Sites {
+		if !idSet[s.data.Sites[i].ID] {
+			continue
+		}
+		if add {
+			if !SiteHasSlot(s.data.Sites[i], slot) {
+				s.data.Sites[i].HomeSlots = append(s.data.Sites[i].HomeSlots, slot)
+			}
+		} else if slot == "all" {
+			s.data.Sites[i].HomeSlots = nil
+			s.data.Sites[i].SlotOrders = nil
+		} else {
+			var next []string
+			for _, sl := range s.data.Sites[i].HomeSlots {
+				if sl != slot {
+					next = append(next, sl)
+				}
+			}
+			s.data.Sites[i].HomeSlots = next
+			if s.data.Sites[i].SlotOrders != nil {
+				delete(s.data.Sites[i].SlotOrders, slot)
+			}
+		}
+		syncLegacySection(&s.data.Sites[i])
+		updated++
+	}
+	if updated == 0 {
+		return 0, errors.New("未匹配到任何有效站点")
+	}
+	return updated, s.saveLocked()
+}
+
+func (s *Store) AddSiteToHomeSlot(siteID int, slot string) error {
+	if !isValidHomeSlot(slot) {
+		return errors.New("无效的首页推荐位")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maxOrd := 0
+	targetIdx := -1
+	for i := range s.data.Sites {
+		if s.data.Sites[i].ID == siteID {
+			targetIdx = i
+		}
+		if SiteHasSlot(s.data.Sites[i], slot) {
+			if ord := siteSlotOrderValue(s.data.Sites[i], slot); ord > maxOrd {
+				maxOrd = ord
+			}
+		}
+	}
+	if targetIdx < 0 {
+		return errors.New("站点不存在")
+	}
+	if !SiteHasSlot(s.data.Sites[targetIdx], slot) {
+		s.data.Sites[targetIdx].HomeSlots = append(s.data.Sites[targetIdx].HomeSlots, slot)
+	}
+	if maxOrd > 0 && siteSlotOrderValue(s.data.Sites[targetIdx], slot) == 0 {
+		if s.data.Sites[targetIdx].SlotOrders == nil {
+			s.data.Sites[targetIdx].SlotOrders = make(map[string]int)
+		}
+		s.data.Sites[targetIdx].SlotOrders[slot] = maxOrd + 1
+	}
+	syncLegacySection(&s.data.Sites[targetIdx])
+	return s.saveLocked()
+}
+
+func (s *Store) RemoveSiteFromHomeSlot(siteID int, slot string) error {
+	if !isValidHomeSlot(slot) {
+		return errors.New("无效的首页推荐位")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Sites {
+		if s.data.Sites[i].ID == siteID {
+			var next []string
+			for _, sl := range s.data.Sites[i].HomeSlots {
+				if sl != slot {
+					next = append(next, sl)
+				}
+			}
+			s.data.Sites[i].HomeSlots = next
+			if s.data.Sites[i].SlotOrders != nil {
+				delete(s.data.Sites[i].SlotOrders, slot)
+			}
+			syncLegacySection(&s.data.Sites[i])
+			return s.saveLocked()
+		}
+	}
+	return errors.New("站点不存在")
+}
+
+func (s *Store) SetSiteHomeSlotOrder(siteID int, slot string, order int) error {
+	if !isValidHomeSlot(slot) {
+		return errors.New("无效的首页推荐位")
+	}
+	if order < 0 {
+		order = 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Sites {
+		if s.data.Sites[i].ID == siteID {
+			if !SiteHasSlot(s.data.Sites[i], slot) {
+				return errors.New("该站点未挂载到此推荐位")
+			}
+			if s.data.Sites[i].SlotOrders == nil {
+				s.data.Sites[i].SlotOrders = make(map[string]int)
+			}
+			if order == 0 {
+				delete(s.data.Sites[i].SlotOrders, slot)
+			} else {
+				s.data.Sites[i].SlotOrders[slot] = order
+			}
+			return s.saveLocked()
+		}
+	}
+	return errors.New("站点不存在")
+}
+
+func (s *Store) ReorderHomeSlotSites(slot string, ids []int, offset int) error {
+	if !isValidHomeSlot(slot) {
+		return errors.New("无效的首页推荐位")
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idxByID := make(map[int]int, len(s.data.Sites))
+	for i, item := range s.data.Sites {
+		idxByID[item.ID] = i
+	}
+	seen := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		i, ok := idxByID[id]
+		if !ok || seen[id] || !SiteHasSlot(s.data.Sites[i], slot) {
+			return errors.New("推荐位已变化，请刷新后重新排序")
+		}
+		seen[id] = true
+	}
+	for n, id := range ids {
+		st := &s.data.Sites[idxByID[id]]
+		if st.SlotOrders == nil {
+			st.SlotOrders = make(map[string]int)
+		}
+		st.SlotOrders[slot] = offset + n + 1
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) MoveSiteInHomeSlot(siteID int, slot, dir string) error {
+	if !isValidHomeSlot(slot) {
+		return errors.New("无效的首页推荐位")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	targetIdx := -1
+	for i := range s.data.Sites {
+		if s.data.Sites[i].ID == siteID {
+			targetIdx = i
+			break
+		}
+	}
+	if targetIdx < 0 {
+		return errors.New("站点不存在")
+	}
+	if !SiteHasSlot(s.data.Sites[targetIdx], slot) {
+		return errors.New("该站点未挂载到此推荐位")
+	}
+	if dir == "reset" {
+		if s.data.Sites[targetIdx].SlotOrders != nil {
+			delete(s.data.Sites[targetIdx].SlotOrders, slot)
+		}
+		return s.saveLocked()
+	}
+	if dir == "pin" {
+		hasOrderOne := false
+		for i := range s.data.Sites {
+			if SiteHasSlot(s.data.Sites[i], slot) && s.data.Sites[i].ID != siteID && siteSlotOrderValue(s.data.Sites[i], slot) == 1 {
+				hasOrderOne = true
+				break
+			}
+		}
+		if hasOrderOne {
+			for i := range s.data.Sites {
+				if SiteHasSlot(s.data.Sites[i], slot) && s.data.Sites[i].ID != siteID && siteSlotOrderValue(s.data.Sites[i], slot) > 0 {
+					s.data.Sites[i].SlotOrders[slot]++
+				}
+			}
+		}
+		if s.data.Sites[targetIdx].SlotOrders == nil {
+			s.data.Sites[targetIdx].SlotOrders = make(map[string]int)
+		}
+		s.data.Sites[targetIdx].SlotOrders[slot] = 1
+		return s.saveLocked()
+	}
+	if dir != "up" && dir != "down" {
+		return errors.New("不支持的移动方向")
+	}
+	var view []Site
+	for _, item := range s.data.Sites {
+		if SiteHasSlot(item, slot) {
+			view = append(view, item)
+		}
+	}
+	sortSitesBySlot(view, slot)
+	pos := -1
+	for i := range view {
+		if view[i].ID == siteID {
+			pos = i
+			break
+		}
+	}
+	if pos < 0 {
+		return errors.New("当前推荐位中未找到该站点")
+	}
+	swapPos := pos - 1
+	if dir == "down" {
+		swapPos = pos + 1
+	}
+	if swapPos < 0 || swapPos >= len(view) {
+		return nil
+	}
+	view[pos], view[swapPos] = view[swapPos], view[pos]
+	limit := pos
+	if swapPos > limit {
+		limit = swapPos
+	}
+	idxByID := make(map[int]int, len(s.data.Sites))
+	for i, item := range s.data.Sites {
+		idxByID[item.ID] = i
+	}
+	for k := 0; k <= limit; k++ {
+		if si, ok := idxByID[view[k].ID]; ok {
+			if s.data.Sites[si].SlotOrders == nil {
+				s.data.Sites[si].SlotOrders = make(map[string]int)
+			}
+			s.data.Sites[si].SlotOrders[slot] = k + 1
+		}
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) ResetHomeSlotSort(slot string) (int, error) {
+	if !isValidHomeSlot(slot) {
+		return 0, errors.New("无效的首页推荐位")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := 0
+	for i := range s.data.Sites {
+		if s.data.Sites[i].SlotOrders != nil && s.data.Sites[i].SlotOrders[slot] > 0 {
+			delete(s.data.Sites[i].SlotOrders, slot)
+			count++
+		}
+	}
+	if count == 0 {
+		return 0, nil
+	}
+	return count, s.saveLocked()
 }
 
 func (s *Store) UpdateMonitorSettings(enabled bool, intervalMin int, autoMeta bool) error {
@@ -1689,7 +2213,7 @@ func (s *Store) MoveSiteInCategory(id int, dir string, catID int, section string
 		if effectiveCatID > 0 && item.CategoryID != effectiveCatID {
 			continue
 		}
-		if sec != "" && item.Section != sec {
+		if sec != "" && !SiteHasSlot(item, sec) {
 			continue
 		}
 		if q != "" {
@@ -1845,15 +2369,41 @@ func (s *Store) ReorderCategories(ids []int) error {
 }
 
 func (s *Store) UpdateSiteIconURL(id int, iconURL string) error {
+	iconURL = strings.TrimSpace(iconURL)
+	if iconURL != "" && !isSafeHTTPURL(iconURL) {
+		iconURL = ""
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.Sites {
 		if s.data.Sites[i].ID == id {
-			s.data.Sites[i].IconURL = strings.TrimSpace(iconURL)
+			s.data.Sites[i].IconURL = iconURL
 			return s.saveLocked()
 		}
 	}
 	return errors.New("站点不存在")
+}
+
+func (s *Store) UpdateSiteIconURLsBatch(updates map[int]string) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for i := range s.data.Sites {
+		if u, ok := updates[s.data.Sites[i].ID]; ok {
+			u = strings.TrimSpace(u)
+			if isSafeHTTPURL(u) && s.data.Sites[i].IconURL != u {
+				s.data.Sites[i].IconURL = u
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.saveLocked()
 }
 
 func (s *Store) RecordSiteClick(id int) (Site, bool, error) {
@@ -2126,7 +2676,7 @@ func isValidManagedIconURL(raw string) bool {
 	if raw == "" {
 		return true
 	}
-	return strings.HasPrefix(raw, "/favicon-cache/") || strings.HasPrefix(raw, "/favicon/") || isSafeHTTPURL(raw)
+	return isSafeHTTPURL(raw)
 }
 
 func (s *Store) ResourceChannels() []ResourceChannel {
@@ -2182,6 +2732,9 @@ func (s *Store) SaveResourceChannel(ch ResourceChannel) (ResourceChannel, error)
 		}
 		if s.data.ResourceChannels[i].ID == ch.ID && ch.ID > 0 {
 			old := s.data.ResourceChannels[i]
+			if strings.TrimSpace(old.SourceURL) != ch.SourceURL && ch.IconURL == old.IconURL {
+				ch.IconURL = ""
+			}
 			s.data.ResourceChannels[i] = ch
 			if old.Name != ch.Name {
 				for j := range s.data.Articles {
@@ -2195,10 +2748,12 @@ func (s *Store) SaveResourceChannel(ch ResourceChannel) (ResourceChannel, error)
 					}
 				}
 			}
-			if ch.IconURL != "" {
-				for j := range s.data.CrawlSources {
-					if s.data.CrawlSources[j].Name == ch.Name && s.data.CrawlSources[j].IconURL == "" {
+			for j := range s.data.CrawlSources {
+				if s.data.CrawlSources[j].Name == ch.Name {
+					if ch.IconURL != "" {
 						s.data.CrawlSources[j].IconURL = ch.IconURL
+					} else if strings.TrimSpace(old.SourceURL) != ch.SourceURL {
+						s.data.CrawlSources[j].IconURL = ""
 					}
 				}
 			}
@@ -2213,13 +2768,19 @@ func (s *Store) SaveResourceChannel(ch ResourceChannel) (ResourceChannel, error)
 func (s *Store) UpdateResourceChannelIconURL(id int, iconURL string) error {
 	iconURL = strings.TrimSpace(iconURL)
 	if !isValidManagedIconURL(iconURL) {
-		return errors.New("图标地址无效")
+		return errors.New("图标地址无效，仅支持合法 http/https 远程图标地址")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.ResourceChannels {
 		if s.data.ResourceChannels[i].ID == id {
 			s.data.ResourceChannels[i].IconURL = iconURL
+			chName := s.data.ResourceChannels[i].Name
+			for j := range s.data.CrawlSources {
+				if s.data.CrawlSources[j].Name == chName {
+					s.data.CrawlSources[j].IconURL = iconURL
+				}
+			}
 			return s.saveLocked()
 		}
 	}
@@ -2477,13 +3038,19 @@ func (s *Store) CrawlSourceByName(name string) (CrawlSource, bool) {
 func (s *Store) UpdateCrawlSourceIconURL(id int, iconURL string) error {
 	iconURL = strings.TrimSpace(iconURL)
 	if !isValidManagedIconURL(iconURL) {
-		return errors.New("图标地址无效")
+		return errors.New("图标地址无效，仅支持合法 http/https 远程图标地址")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.data.CrawlSources {
 		if s.data.CrawlSources[i].ID == id {
 			s.data.CrawlSources[i].IconURL = iconURL
+			srcName := s.data.CrawlSources[i].Name
+			for j := range s.data.ResourceChannels {
+				if s.data.ResourceChannels[j].Name == srcName {
+					s.data.ResourceChannels[j].IconURL = iconURL
+				}
+			}
 			return s.saveLocked()
 		}
 	}
@@ -2557,6 +3124,9 @@ func (s *Store) SaveCrawlSource(src CrawlSource) (CrawlSource, error) {
 		for i := range s.data.CrawlSources {
 			if s.data.CrawlSources[i].ID == src.ID {
 				old := s.data.CrawlSources[i]
+				if strings.TrimSpace(old.URL) != src.URL && src.IconURL == old.IconURL {
+					src.IconURL = ""
+				}
 				src.DetectedMode = old.DetectedMode
 				src.LastCrawlAt = old.LastCrawlAt
 				src.LastStatus = old.LastStatus
@@ -2571,6 +3141,16 @@ func (s *Store) SaveCrawlSource(src CrawlSource) (CrawlSource, error) {
 					src.NextCrawlAt = ""
 				}
 				s.data.CrawlSources[i] = src
+				for j := range s.data.ResourceChannels {
+					if s.data.ResourceChannels[j].Name == old.Name {
+						s.data.ResourceChannels[j].Name = src.Name
+						if src.IconURL != "" {
+							s.data.ResourceChannels[j].IconURL = src.IconURL
+						} else if strings.TrimSpace(old.URL) != src.URL {
+							s.data.ResourceChannels[j].IconURL = ""
+						}
+					}
+				}
 				return src, s.saveLocked()
 			}
 		}
@@ -2830,28 +3410,59 @@ func (s *Store) DynamicArticleSources() []ArticleSourceNav {
 		}
 	}
 
+	srcByName := make(map[string]CrawlSource, len(s.data.CrawlSources))
+	for _, src := range s.data.CrawlSources {
+		srcByName[src.Name] = src
+	}
+
 	out := make([]ArticleSourceNav, 0, len(s.data.ResourceChannels)+len(s.data.CrawlSources))
 	seen := make(map[string]bool)
 
 	for _, ch := range s.data.ResourceChannels {
 		if ch.Scope == "article" && ch.Name != "" && !fixed[ch.Name] && !seen[ch.Name] {
 			seen[ch.Name] = true
+			bg := "#20c4ab"
+			if ch.Mode == "third_party" {
+				bg = "#087ee1"
+			}
+			iconURL := ""
+			if isSafeHTTPURL(ch.IconURL) {
+				iconURL = ch.IconURL
+			} else if src, ok := srcByName[ch.Name]; ok && isSafeHTTPURL(src.IconURL) {
+				iconURL = src.IconURL
+			} else if isSafeHTTPURL(ch.SourceURL) || (ok && isSafeHTTPURL(src.URL)) {
+				iconURL = fmt.Sprintf("/channel-favicon/%d", ch.ID)
+			} else {
+				iconURL = textIconPath(ch.Name, bg)
+			}
 			out = append(out, ArticleSourceNav{
-				Name:    ch.Name,
-				Mode:    ch.Mode,
-				Count:   counts[ch.Name],
-				IconURL: fmt.Sprintf("/channel-favicon/%d", ch.ID),
+				Name:     ch.Name,
+				Mode:     ch.Mode,
+				Count:    counts[ch.Name],
+				IconURL:  iconURL,
+				IconText: firstShortLabel(ch.Name, "源"),
+				IconBg:   bg,
 			})
 		}
 	}
 	for _, src := range s.data.CrawlSources {
 		if src.Enabled && src.Name != "" && !fixed[src.Name] && !seen[src.Name] {
 			seen[src.Name] = true
+			iconURL := ""
+			if isSafeHTTPURL(src.IconURL) {
+				iconURL = src.IconURL
+			} else if isSafeHTTPURL(src.URL) {
+				iconURL = fmt.Sprintf("/crawler-favicon/%d", src.ID)
+			} else {
+				iconURL = textIconPath(src.Name, "#0ea5e9")
+			}
 			out = append(out, ArticleSourceNav{
-				Name:    src.Name,
-				Mode:    "third_party",
-				Count:   counts[src.Name],
-				IconURL: fmt.Sprintf("/crawler-favicon/%d", src.ID),
+				Name:     src.Name,
+				Mode:     "third_party",
+				Count:    counts[src.Name],
+				IconURL:  iconURL,
+				IconText: firstShortLabel(src.Name, "源"),
+				IconBg:   "#0ea5e9",
 			})
 		}
 	}
@@ -2861,11 +3472,11 @@ func (s *Store) DynamicArticleSources() []ArticleSourceNav {
 func defaultResourceChannels() []ResourceChannel {
 	return []ResourceChannel{
 		{ID: 1, Name: "活动资讯网", Mode: "local", Scope: "article", Badge: "新鲜趣事"},
-		{ID: 2, Name: "爱Q生活网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.iqnew.com/", IconURL: "/favicon/3"},
-		{ID: 3, Name: "小刀娱乐网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.x6d.com/", IconURL: "/favicon/8"},
-		{ID: 4, Name: "QQ业务乐园", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqyewu.com/", IconURL: "/favicon/12"},
-		{ID: 5, Name: "QQ技术网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqjishu.com/", IconURL: "/favicon/4"},
-		{ID: 6, Name: "QQ资源网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqziyuan.com/", IconURL: "/favicon/5"},
+		{ID: 2, Name: "爱Q生活网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.iqnew.com/"},
+		{ID: 3, Name: "小刀娱乐网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.x6d.com/"},
+		{ID: 4, Name: "QQ业务乐园", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqyewu.com/"},
+		{ID: 5, Name: "QQ技术网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqjishu.com/"},
+		{ID: 6, Name: "QQ资源网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqziyuan.com/"},
 	}
 }
 
@@ -2951,15 +3562,6 @@ func (s *Store) ToolByID(id string) (ToolItem, bool) {
 	return ToolItem{}, false
 }
 
-func isValidToolIconURL(raw string) bool {
-	if raw == "" {
-		return true
-	}
-	return strings.HasPrefix(raw, "/static/img/tools/") ||
-		strings.HasPrefix(raw, "/favicon-cache/") ||
-		isSafeHTTPURL(raw)
-}
-
 func (s *Store) SaveTool(item ToolItem) (ToolItem, error) {
 	item.ID = strings.TrimSpace(item.ID)
 	item.Name = strings.TrimSpace(item.Name)
@@ -2970,8 +3572,8 @@ func (s *Store) SaveTool(item ToolItem) (ToolItem, error) {
 	if item.Name == "" || !isSafeHTTPURL(item.URL) {
 		return ToolItem{}, errors.New("工具名称不能为空，且目标链接须为合法 http/https 地址")
 	}
-	if !isValidToolIconURL(item.IconURL) {
-		return ToolItem{}, errors.New("图标地址须为站内路径或合法 http/https 地址")
+	if !isValidManagedIconURL(item.IconURL) {
+		return ToolItem{}, errors.New("图标地址须为合法 http/https 地址")
 	}
 	if item.ShortName == "" {
 		runes := []rune(item.Name)
@@ -2987,9 +3589,6 @@ func (s *Store) SaveTool(item ToolItem) (ToolItem, error) {
 		for i := range s.data.Tools {
 			if s.data.Tools[i].ID == item.ID {
 				old := s.data.Tools[i]
-				if item.IconURL == "" {
-					item.IconURL = old.IconURL
-				}
 				if item.IconClass == "" {
 					item.IconClass = old.IconClass
 				}
@@ -3137,6 +3736,12 @@ func (s *Store) ApproveSubmission(subID, catID int, section string) (Site, error
 	if desc == "" {
 		desc = sub.Name + "，优质收录站点。"
 	}
+	var homeSlots []string
+	if isValidHomeSlot(section) {
+		homeSlots = []string{section}
+	} else {
+		section = "normal"
+	}
 	newSite := Site{
 		ID:           maxSiteID + 1,
 		CategoryID:   catID,
@@ -3145,6 +3750,7 @@ func (s *Store) ApproveSubmission(subID, catID int, section string) (Site, error
 		URL:          sub.Link,
 		Desc:         desc,
 		Section:      section,
+		HomeSlots:    homeSlots,
 		IconText:     iconText,
 		IconBg:       "#20c4ab",
 		Rating:       5,
@@ -3565,33 +4171,33 @@ func defaultSeedData() StoreData {
 	}
 
 	tools := []ToolItem{
-		{ID: "cfhezi", Name: "活动助手", ShortName: "活动助手", URL: "https://www.cfhezi.com/", IconURL: "/static/img/tools/cfhezi.png", Desc: "CF活动助手网页版工具，无需下载软件 扫码一键领取所有活动道具!"},
-		{ID: "dh6", Name: "网址压缩", ShortName: "网址压缩", URL: "http://dh6.ink/", IconURL: "/static/img/tools/dh6.png", Desc: "dh6.ink是互联网上第一家具有UI设计师的短连接网站功能最稳定、最安全、最快速的短网址服务，帮您把冗长的URL地址缩短成8个字符以内的短网址。"},
-		{ID: "uupoop", Name: "在线PS", ShortName: "在线PS", URL: "http://www.uupoop.com/", IconURL: "/static/img/tools/uupoop.png", Desc: "ps, ps在线图片编辑器是一个专业的在线ps照片处理软件。绿色免安装,直接在您的浏览器上用它修正,调整和美化您的图像。"},
-		{ID: "yhq", Name: "优惠券", ShortName: "优惠券", URL: "http://www.1fqw.com/", IconURL: "/static/img/tools/yhq.jpg", Desc: "优惠券折扣直播第一站！每天更新千款，纯人工筛选验货，限时限量特卖，全场1折包邮！"},
-		{ID: "vip", Name: "影视解析", ShortName: "影视解析", URL: "http://www.5ifxw.com/vip/", IconURL: "/static/img/tools/vip.png", Desc: "为广大网友提供优酷VIP解析，爱奇艺VIP解析，腾讯VIP解析，乐视VIP解析，芒果VIP解析等解析服务，让你省去购买视频VIP费用，欢迎大家收藏本站，并将她介绍给您的朋友"},
-		{ID: "pubg", Name: "战绩查询", ShortName: "战绩查询", URL: "http://pubg.ali213.net/", IconURL: "/static/img/tools/pubg.jpg", Desc: "绝地求生大逃杀战绩查询,可中文查询你的绝地求生大逃杀战绩数据，输入你的游戏昵称，STEAM账号即可查询绝地求生大逃杀战绩。查看你的绝地求生大逃杀战绩数据，浏览绝地求生大逃杀排行榜，查找游戏数据！来看看你的数据是多少？"},
-		{ID: "sojson", Name: "GET测试", ShortName: "GET测试", URL: "https://www.sojson.com/httpRequest/", IconURL: "/static/img/tools/sojson.jpg", Desc: "支持跨域，提供在线HTTP请求模拟器，支持请求类型有POST、GET、DELETE、PUT、UPDATE请求，soJSON在线解析。"},
-		{ID: "banner", Name: "广告制作", ShortName: "广告制作", URL: "https://www.zhaoxi.net/banner/", IconURL: "/static/img/tools/banner.png", Desc: "免费动态banner图片在线生成,每日更新免费banner在线制作和条幅图片设计模板!"},
-		{ID: "zbt", Name: "装逼图", ShortName: "装逼图", URL: "http://zb.yuanrenbang.com/", IconURL: "/static/img/tools/zbt.png", Desc: "在线免费生成各种装逼图片,举牌生成,装逼神器,装逼在线生成器"},
-		{ID: "habo", Name: "病毒分析", ShortName: "病毒分析", URL: "https://habo.qq.com/", IconURL: "/static/img/tools/habo.png", Desc: "“腾讯反病毒实验室”自主研发的安全辅助平台。用户可以通过简单的操作，上传样本并得知样本的基本信息、可能产生的行为、安全等级等等信息，从而更便捷地识别恶意文件"},
-		{ID: "aizhan", Name: "权重查询", ShortName: "权重查询", URL: "https://baidurank.aizhan.com/", IconURL: "/static/img/tools/aizhan.png", Desc: "爱站网百度权重查询提供最专业的百度流量分析、查询站长工具站"},
-		{ID: "biaobai", Name: "在线表白", ShortName: "在线表白", URL: "http://www.51bbw.cn/", IconURL: "/static/img/tools/biaobai.png", Desc: "我要表白网提供表白网页在线制作,情侣头像表白图片生成,表白视频定制,还有分享来自全球的浪漫表白求婚创意跟热门情感视频文字,总之你想要的全都在这里！"},
-		{ID: "speed", Name: "电信宽带测速", ShortName: "宽带测速", URL: "http://netreport.sh.189.cn/speed/main.html", IconURL: "/static/img/tools/speed.png", Desc: "宽带测速平台采用工信部验证测速标准，为ADSL宽带、光纤宽带用户提供精准的在线网络测速、下载测速、网页测速等宽带测速服务。"},
-		{ID: "bccto", Name: "临时邮箱", ShortName: "临时邮箱", URL: "http://www.bccto.me/", IconURL: "/static/img/tools/bccto.jpg", Desc: "临时邮箱、10分钟邮箱、十分钟邮箱、临时邮、临时Email、快速注册Email、自动刷新接收！"},
-		{ID: "cli", Name: "二维码生成", ShortName: "二维码", URL: "https://cli.im/", IconURL: "/static/img/tools/cli.jpg", Desc: "草料二维码是国内专业的二维码服务提供商，提供二维码生成，美化，印制，管理，统计等服务，帮助企业通过二维码展示信息并采集线下数据，提升营销和管理效率。"},
-		{ID: "ip138", Name: "IP地址查询", ShortName: "IP查询", URL: "http://ip138.com/", IconURL: "/static/img/tools/ip138.jpg", Desc: "ip,IP查询,IP地址查询,ip138"},
-		{ID: "webscan", Name: "网站安全检测", ShortName: "安全检测", URL: "http://webscan.360.cn/", IconURL: "/static/img/tools/webscan.jpg", Desc: "360网站安全检测，是360旗下的网站安全平台，为站长免费提供了网站漏洞检测、网站漏洞修复、网站后门检测、木马查杀，网址安全查询等服务"},
-		{ID: "meitu", Name: "在线美图秀秀", ShortName: "美图秀秀", URL: "http://xiuxiu.web.meitu.com/main.html", IconURL: "/static/img/tools/meitu.jpg", Desc: "美图秀秀网页版是美图秀秀图片处理软件的在线版，简单易用，功能强大，海量的饰品、边框、场景素材以及独有图片特效可以使您的图片获得绝妙的效果。"},
-		{ID: "kuaidi", Name: "快递查询", ShortName: "快递查询", URL: "http://www.kuaidi100.com/", IconURL: "/static/img/tools/kuaidi.jpg", Desc: "一站式快递服务平台，提供超800家快递查询及网点、电话查询；提供免费快递查询API接口，为您搜索周边优质快递员；支持在线寄快递、在线支付。"},
-		{ID: "qqjx", Name: "QQ号码测吉凶", ShortName: "QQ吉凶", URL: "http://life.httpcn.com/qq_jx.asp", IconURL: "/static/img/tools/qqjx.png", Desc: "QQ号码是网友每天交流的聊天工具，汉程网QQ号码测吉凶，唯一可以结合八字进行QQ号码吉凶预测，并分析测试吉祥QQ号码、吉祥QQ网名、吉祥QQ皮肤等选择建议。"},
-		{ID: "best114", Name: "114百事通", ShortName: "114百事通", URL: "http://www.114best.com/", IconURL: "/static/img/tools/best114.png", Desc: "本站原创的电话号码归属地查询功能，可以通过输入固定座机电话号码，查询到该号码所在的地理位置，最精确可以到村镇；还可查询中国移动、联通和电信的所有手机号段的归属地；同时还有功能强大的IP反查域名工具，通过IP地址查询同一IP的服务器上有哪些网站，及网站名称"},
-		{ID: "fanyi", Name: "英文翻译", ShortName: "英文翻译", URL: "http://fanyi.baidu.com/", IconURL: "/static/img/tools/fanyi.jpg", Desc: "百度翻译提供即时免费的多语种文本翻译和网页翻译服务，支持中、英、日、韩、泰、法、西、德等28种热门语言互译，覆盖756个翻译方向。"},
-		{ID: "idsearch", Name: "身份证查询", ShortName: "身份证查", URL: "http://qq.ip138.com/idsearch/", IconURL: "/static/img/tools/idsearch.jpg", Desc: "ip138身份证号码查询系统提供身份证号码查询,身份证查询系统,身份证号码和姓名,居民身份证号码大全,验证身份证真实性和照片对比。"},
-		{ID: "map", Name: "百度地图", ShortName: "百度地图", URL: "http://map.baidu.com", IconURL: "/static/img/tools/map.jpg", Desc: "景区热力图,景区人流图,景区人多不多,人群分布热力图,景区拥挤指数,春节拥挤指数,热力地图,地铁线路,地铁专题,地铁方案,地铁票价,地铁时间,地铁换乘"},
-		{ID: "huafei", Name: "话费充值", ShortName: "话费充值", URL: "http://wt.taobao.com/", IconURL: "/static/img/tools/huafei.png", Desc: "天猫营业厅,天猫网厅,网上营业厅,阿里通信"},
-		{ID: "cmd5", Name: "MD5加密解密", ShortName: "MD5加密", URL: "http://www.cmd5.com/", IconURL: "/static/img/tools/cmd5.jpg", Desc: "md5,md5解密,md5在线解密,md5免费解密,md5破解,md5在线破解"},
-		{ID: "lolbox", Name: "英雄联盟战绩查询", ShortName: "LOL战绩", URL: "http://lolbox.duowan.com/staticPub/v3.1/playerSearch.html", IconURL: "/static/img/tools/lolbox.jpg", Desc: "lol战绩在线查询欢迎您!热爱生活,享受竞技!大家好,我是小苍！"},
+		{ID: "cfhezi", Name: "活动助手", ShortName: "活动助手", URL: "https://www.cfhezi.com/", Desc: "CF活动助手网页版工具，无需下载软件 扫码一键领取所有活动道具!"},
+		{ID: "dh6", Name: "网址压缩", ShortName: "网址压缩", URL: "http://dh6.ink/", Desc: "dh6.ink是互联网上第一家具有UI设计师的短连接网站功能最稳定、最安全、最快速的短网址服务，帮您把冗长的URL地址缩短成8个字符以内的短网址。"},
+		{ID: "uupoop", Name: "在线PS", ShortName: "在线PS", URL: "http://www.uupoop.com/", Desc: "ps, ps在线图片编辑器是一个专业的在线ps照片处理软件。绿色免安装,直接在您的浏览器上用它修正,调整和美化您的图像。"},
+		{ID: "yhq", Name: "优惠券", ShortName: "优惠券", URL: "http://www.1fqw.com/", Desc: "优惠券折扣直播第一站！每天更新千款，纯人工筛选验货，限时限量特卖，全场1折包邮！"},
+		{ID: "vip", Name: "影视解析", ShortName: "影视解析", URL: "http://www.5ifxw.com/vip/", Desc: "为广大网友提供优酷VIP解析，爱奇艺VIP解析，腾讯VIP解析，乐视VIP解析，芒果VIP解析等解析服务，让你省去购买视频VIP费用，欢迎大家收藏本站，并将她介绍给您的朋友"},
+		{ID: "pubg", Name: "战绩查询", ShortName: "战绩查询", URL: "http://pubg.ali213.net/", Desc: "绝地求生大逃杀战绩查询,可中文查询你的绝地求生大逃杀战绩数据，输入你的游戏昵称，STEAM账号即可查询绝地求生大逃杀战绩。查看你的绝地求生大逃杀战绩数据，浏览绝地求生大逃杀排行榜，查找游戏数据！来看看你的数据是多少？"},
+		{ID: "sojson", Name: "GET测试", ShortName: "GET测试", URL: "https://www.sojson.com/httpRequest/", Desc: "支持跨域，提供在线HTTP请求模拟器，支持请求类型有POST、GET、DELETE、PUT、UPDATE请求，soJSON在线解析。"},
+		{ID: "banner", Name: "广告制作", ShortName: "广告制作", URL: "https://www.zhaoxi.net/banner/", Desc: "免费动态banner图片在线生成,每日更新免费banner在线制作和条幅图片设计模板!"},
+		{ID: "zbt", Name: "装逼图", ShortName: "装逼图", URL: "http://zb.yuanrenbang.com/", Desc: "在线免费生成各种装逼图片,举牌生成,装逼神器,装逼在线生成器"},
+		{ID: "habo", Name: "病毒分析", ShortName: "病毒分析", URL: "https://habo.qq.com/", Desc: "“腾讯反病毒实验室”自主研发的安全辅助平台。用户可以通过简单的操作，上传样本并得知样本的基本信息、可能产生的行为、安全等级等等信息，从而更便捷地识别恶意文件"},
+		{ID: "aizhan", Name: "权重查询", ShortName: "权重查询", URL: "https://baidurank.aizhan.com/", Desc: "爱站网百度权重查询提供最专业的百度流量分析、查询站长工具站"},
+		{ID: "biaobai", Name: "在线表白", ShortName: "在线表白", URL: "http://www.51bbw.cn/", Desc: "我要表白网提供表白网页在线制作,情侣头像表白图片生成,表白视频定制,还有分享来自全球的浪漫表白求婚创意跟热门情感视频文字,总之你想要的全都在这里！"},
+		{ID: "speed", Name: "电信宽带测速", ShortName: "宽带测速", URL: "http://netreport.sh.189.cn/speed/main.html", Desc: "宽带测速平台采用工信部验证测速标准，为ADSL宽带、光纤宽带用户提供精准的在线网络测速、下载测速、网页测速等宽带测速服务。"},
+		{ID: "bccto", Name: "临时邮箱", ShortName: "临时邮箱", URL: "http://www.bccto.me/", Desc: "临时邮箱、10分钟邮箱、十分钟邮箱、临时邮、临时Email、快速注册Email、自动刷新接收！"},
+		{ID: "cli", Name: "二维码生成", ShortName: "二维码", URL: "https://cli.im/", Desc: "草料二维码是国内专业的二维码服务提供商，提供二维码生成，美化，印制，管理，统计等服务，帮助企业通过二维码展示信息并采集线下数据，提升营销和管理效率。"},
+		{ID: "ip138", Name: "IP地址查询", ShortName: "IP查询", URL: "http://ip138.com/", Desc: "ip,IP查询,IP地址查询,ip138"},
+		{ID: "webscan", Name: "网站安全检测", ShortName: "安全检测", URL: "http://webscan.360.cn/", Desc: "360网站安全检测，是360旗下的网站安全平台，为站长免费提供了网站漏洞检测、网站漏洞修复、网站后门检测、木马查杀，网址安全查询等服务"},
+		{ID: "meitu", Name: "在线美图秀秀", ShortName: "美图秀秀", URL: "http://xiuxiu.web.meitu.com/main.html", Desc: "美图秀秀网页版是美图秀秀图片处理软件的在线版，简单易用，功能强大，海量的饰品、边框、场景素材以及独有图片特效可以使您的图片获得绝妙的效果。"},
+		{ID: "kuaidi", Name: "快递查询", ShortName: "快递查询", URL: "http://www.kuaidi100.com/", Desc: "一站式快递服务平台，提供超800家快递查询及网点、电话查询；提供免费快递查询API接口，为您搜索周边优质快递员；支持在线寄快递、在线支付。"},
+		{ID: "qqjx", Name: "QQ号码测吉凶", ShortName: "QQ吉凶", URL: "http://life.httpcn.com/qq_jx.asp", Desc: "QQ号码是网友每天交流的聊天工具，汉程网QQ号码测吉凶，唯一可以结合八字进行QQ号码吉凶预测，并分析测试吉祥QQ号码、吉祥QQ网名、吉祥QQ皮肤等选择建议。"},
+		{ID: "best114", Name: "114百事通", ShortName: "114百事通", URL: "http://www.114best.com/", Desc: "本站原创的电话号码归属地查询功能，可以通过输入固定座机电话号码，查询到该号码所在的地理位置，最精确可以到村镇；还可查询中国移动、联通和电信的所有手机号段的归属地；同时还有功能强大的IP反查域名工具，通过IP地址查询同一IP的服务器上有哪些网站，及网站名称"},
+		{ID: "fanyi", Name: "英文翻译", ShortName: "英文翻译", URL: "http://fanyi.baidu.com/", Desc: "百度翻译提供即时免费的多语种文本翻译和网页翻译服务，支持中、英、日、韩、泰、法、西、德等28种热门语言互译，覆盖756个翻译方向。"},
+		{ID: "idsearch", Name: "身份证查询", ShortName: "身份证查", URL: "http://qq.ip138.com/idsearch/", Desc: "ip138身份证号码查询系统提供身份证号码查询,身份证查询系统,身份证号码和姓名,居民身份证号码大全,验证身份证真实性和照片对比。"},
+		{ID: "map", Name: "百度地图", ShortName: "百度地图", URL: "http://map.baidu.com", Desc: "景区热力图,景区人流图,景区人多不多,人群分布热力图,景区拥挤指数,春节拥挤指数,热力地图,地铁线路,地铁专题,地铁方案,地铁票价,地铁时间,地铁换乘"},
+		{ID: "huafei", Name: "话费充值", ShortName: "话费充值", URL: "http://wt.taobao.com/", Desc: "天猫营业厅,天猫网厅,网上营业厅,阿里通信"},
+		{ID: "cmd5", Name: "MD5加密解密", ShortName: "MD5加密", URL: "http://www.cmd5.com/", Desc: "md5,md5解密,md5在线解密,md5免费解密,md5破解,md5在线破解"},
+		{ID: "lolbox", Name: "英雄联盟战绩查询", ShortName: "LOL战绩", URL: "http://lolbox.duowan.com/staticPub/v3.1/playerSearch.html", Desc: "lol战绩在线查询欢迎您!热爱生活,享受竞技!大家好,我是小苍！"},
 	}
 
 	sites = append(sites, extraSeedSites()...)
@@ -3612,19 +4218,19 @@ func defaultSeedData() StoreData {
 	return StoreData{
 		SchemaVersion:       currentSchemaVersion,
 		Settings:            settings,
-		Categories:   categories,
-		Sites:        sites,
-		Softwares:    softwares,
-		Articles:     articles,
-		Tools:        tools,
+		Categories:          categories,
+		Sites:               sites,
+		Softwares:           softwares,
+		Articles:            articles,
+		Tools:               tools,
 		FriendLinks:         friendLinks,
 		CrawlSources:        defaultCrawlSources(),
 		ResourceChannels:    defaultResourceChannels(),
 		ChannelsInitialized: true,
 		AppliedSeedPacks:    []string{seedPackQQDHTX, seedPackActivityChannel},
 		BaseToday:           34,
-		BaseMonth:    2350,
-		BaseTotal:    0,
+		BaseMonth:           2350,
+		BaseTotal:           0,
 	}
 }
 

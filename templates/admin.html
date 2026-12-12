@@ -129,14 +129,16 @@
             {{end}}
           </select>
         </label>
-        <label>首页展示区位
-          <select name="section">
-            <option value="normal" {{if .EditSite}}{{if eq .EditSite.Section "normal"}}selected{{end}}{{end}}>普通分类/榜单区</option>
-            <option value="top" {{if .EditSite}}{{if eq .EditSite.Section "top"}}selected{{end}}{{end}}>首页第一推荐区 (10站)</option>
-            <option value="featured" {{if .EditSite}}{{if eq .EditSite.Section "featured"}}selected{{end}}{{end}}>首页第二精选区 (15站)</option>
-            <option value="quick" {{if .EditSite}}{{if eq .EditSite.Section "quick"}}selected{{end}}{{end}}>热门名录速达区 (7列)</option>
-          </select>
-        </label>
+        <div class="adm-span-2">
+          <span>首页展示推荐位（可多选，勾选后同步在首页对应推荐位显示；不勾选则仅在普通分类与榜单展示，且普通分类永远完整保留）</span>
+          <input type="hidden" name="home_slots_present" value="1">
+          <div class="adm-slot-checks" style="margin-top:6px;">
+            <label class="adm-check-inline"><input type="checkbox" name="home_slots" value="gold" {{if .EditSite}}{{if hasSlot .EditSite "gold"}}checked{{end}}{{end}}> 黄金推荐位 (6席)</label>
+            <label class="adm-check-inline"><input type="checkbox" name="home_slots" value="top" {{if .EditSite}}{{if hasSlot .EditSite "top"}}checked{{end}}{{end}}> 第一推荐区 (10站)</label>
+            <label class="adm-check-inline"><input type="checkbox" name="home_slots" value="featured" {{if .EditSite}}{{if hasSlot .EditSite "featured"}}checked{{end}}{{end}}> 第二精选区 (15站)</label>
+            <label class="adm-check-inline"><input type="checkbox" name="home_slots" value="quick" {{if .EditSite}}{{if hasSlot .EditSite "quick"}}checked{{end}}{{end}}> 热门名录速达区 (7列)</label>
+          </div>
+        </div>
         <label>短字图标 (1-2字)<input type="text" name="icon_text" maxlength="4" value="{{if .EditSite}}{{.EditSite.IconText}}{{end}}" placeholder="留空自动取首字"></label>
         <label>图标底色 (#HEX)<input type="text" name="icon_bg" value="{{if .EditSite}}{{.EditSite.IconBg}}{{else}}#20c4ab{{end}}"></label>
         <label>高亮颜色
@@ -153,11 +155,11 @@
         <label>初始/累计点击量<input type="number" name="total_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TotalClicks}}{{else}}1{{end}}"></label>
         <label>手动排序位（0=按热度自动，1最前）<input type="number" name="sort_order" min="0" value="{{if .EditSite}}{{.EditSite.SortOrder}}{{else}}0{{end}}"></label>
         <div class="adm-span-2 adm-ico-field">
-          <span>平台真实 ICO 图标（留空自动抓取，或点击右侧实时获取并缓存）</span>
+          <span>平台真实 ICO 图标（直接复用对方远程 ICO 地址，不保存本地文件；抓不到自动使用短字图标）</span>
           <div class="adm-ico-row">
-            <img id="siteIconPreview" src="{{if .EditSite}}/favicon/{{.EditSite.ID}}{{else}}data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='6' fill='%23e2e8f0'/%3E%3C/svg%3E{{end}}" alt="图标预览" class="adm-site-ico-preview">
-            <input type="text" id="siteIconUrlInput" name="icon_url" value="{{if .EditSite}}{{.EditSite.IconURL}}{{end}}" placeholder="留空自动探测目标站 /favicon.ico，也可填 /favicon-cache/... 或图片 URL">
-            <button type="button" id="fetchIcoBtn" class="adm-btn adm-btn-ghost">自动获取平台 ICO</button>
+            <img id="siteIconPreview" src="{{if .EditSite}}{{siteIconURL .EditSite}}{{else}}{{textIconURL "站" "#20c4ab"}}{{end}}" alt="图标预览" class="adm-site-ico-preview" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{if .EditSite}}{{siteFallbackIcon .EditSite}}{{else}}{{textIconURL "站" "#20c4ab"}}{{end}}';">
+            <input type="text" id="siteIconUrlInput" name="icon_url" value="{{if .EditSite}}{{.EditSite.IconURL}}{{end}}" placeholder="留空自动探测对方远程 ICO，也可直接填 https://... 图标地址">
+            <button type="button" id="fetchIcoBtn" class="adm-btn adm-btn-ghost">探测对方 ICO</button>
           </div>
           <small id="fetchIcoHint" class="adm-ico-hint"></small>
         </div>
@@ -182,10 +184,11 @@
           </select>
           <select name="section">
             <option value="">全部区位</option>
+            <option value="gold" {{if eq .FilterSec "gold"}}selected{{end}}>黄金推荐位</option>
             <option value="top" {{if eq .FilterSec "top"}}selected{{end}}>第一推荐区</option>
             <option value="featured" {{if eq .FilterSec "featured"}}selected{{end}}>第二精选区</option>
             <option value="quick" {{if eq .FilterSec "quick"}}selected{{end}}>热门名录速达</option>
-            <option value="normal" {{if eq .FilterSec "normal"}}selected{{end}}>普通分类</option>
+            <option value="normal" {{if eq .FilterSec "normal"}}selected{{end}}>未加入推荐位</option>
           </select>
           <input type="search" name="q" value="{{.Query}}" placeholder="搜索名称或域名">
           <button type="submit" class="adm-btn adm-btn-ghost">筛选</button>
@@ -220,13 +223,16 @@
             {{range .Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
           </select>
           <button type="button" class="adm-btn-xs adm-site-batch-btn" data-action="move" disabled>批量移动分类</button>
-          <select name="batch_section" class="adm-select-xs">
-            <option value="">区位不改</option>
-            <option value="normal">普通分类</option>
+          <select name="batch_slot" class="adm-select-xs">
+            <option value="">选择首页推荐位...</option>
+            <option value="gold">黄金推荐位</option>
             <option value="top">第一推荐区</option>
             <option value="featured">第二精选区</option>
             <option value="quick">名录速达区</option>
+            <option value="all">全部推荐位(仅取消)</option>
           </select>
+          <button type="button" class="adm-btn-xs adm-btn-primary adm-site-batch-btn" data-action="add_slot" disabled>加入推荐位</button>
+          <button type="button" class="adm-btn-xs adm-site-batch-btn" data-action="remove_slot" disabled>取消推荐位</button>
           <select name="batch_highlight" class="adm-select-xs">
             <option value="">高亮不改</option>
             <option value="none">恢复默认色</option>
@@ -246,15 +252,17 @@
       </div>
       <div class="adm-table-wrap">
         <table class="adm-table" id="sitesManageTable">
-          <thead><tr><th style="width:32px;"><input type="checkbox" id="siteSelectAll" title="全选当前页站点"></th><th>排序位置</th><th>ID</th><th>站点</th><th>分类</th><th>区位</th><th>今日/总点击</th><th>操作</th></tr></thead>
-          <tbody id="sortableSitesBody" data-offset="{{.PageOffset}}">
+          <thead><tr><th style="width:32px;"><input type="checkbox" id="siteSelectAll" title="全选当前页站点"></th><th>排序位置</th><th>ID</th><th>站点</th><th>分类</th><th>推荐位</th><th>今日/总点击</th><th>操作</th></tr></thead>
+          <tbody id="sortableSitesBody" data-offset="{{.PageOffset}}" data-cat="{{.FilterCat}}" data-slot="{{if or (eq .FilterSec "gold") (eq .FilterSec "top") (eq .FilterSec "featured") (eq .FilterSec "quick")}}{{.FilterSec}}{{end}}">
             {{range .Sites}}
-            <tr data-id="{{.ID}}" draggable="true">
+            <tr data-id="{{.ID}}">
               <td><input type="checkbox" class="site-row-check" value="{{.ID}}" aria-label="选中站点 #{{.ID}}"></td>
               <td class="adm-sort-cell">
+                {{$curOrd := .SortOrder}}
+                {{if or (eq $.FilterSec "gold") (eq $.FilterSec "top") (eq $.FilterSec "featured") (eq $.FilterSec "quick")}}{{$curOrd = slotOrder . $.FilterSec}}{{end}}
                 <div class="adm-sort-row">
                   <span class="adm-drag-handle" title="按住上下拖动调整位置">⋮⋮</span>
-                  <span class="adm-sort-badge {{if gt .SortOrder 0}}is-manual{{end}}" data-role="sort-badge">{{if gt .SortOrder 0}}手动 #{{.SortOrder}}{{else}}热度{{end}}</span>
+                  <span class="adm-sort-badge {{if gt $curOrd 0}}is-manual{{end}}" data-role="sort-badge">{{if gt $curOrd 0}}手动 #{{$curOrd}}{{else}}自动{{end}}</span>
                 </div>
                 <div class="adm-sort-actions">
                   <form method="post" action="{{$.AdminBase}}/sites/sort" class="adm-inline-form">
@@ -264,7 +272,7 @@
                     <input type="hidden" name="ret_section" value="{{$.FilterSec}}">
                     <input type="hidden" name="ret_q" value="{{$.Query}}">
                     <input type="hidden" name="ret_page" value="{{$.Page}}">
-                    <input type="number" name="sort_order" min="0" value="{{.SortOrder}}" class="adm-sort-input" aria-label="排序位">
+                    <input type="number" name="sort_order" min="0" value="{{$curOrd}}" class="adm-sort-input" aria-label="排序位">
                     <button type="submit" class="adm-btn-xs">设位</button>
                   </form>
                   <form method="post" action="{{$.AdminBase}}/sites/move" class="adm-inline-form">
@@ -314,7 +322,7 @@
               <td>#{{.ID}}</td>
               <td>
                 <div class="adm-site-cell">
-                  <img src="/favicon/{{.ID}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy">
+                  <img src="{{siteIconURL .}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .}}';">
                   <div>
                     <strong>{{.Name}}</strong>
                     {{if eq .LinkStatus "dead"}}<span class="status-pill st-err" title="{{.LinkError}}">失效 {{if .HTTPStatus}}{{.HTTPStatus}}{{end}}</span>{{else if eq .LinkStatus "ok"}}<span class="status-pill st-ok">正常</span>{{end}}
@@ -324,7 +332,13 @@
                 </div>
               </td>
               <td>{{index $.CatNames .CategoryID}}</td>
-              <td><span class="sec-tag sec-{{.Section}}">{{.Section}}</span></td>
+              <td>
+                {{if hasSlot . "gold"}}<span class="sec-tag sec-top">黄金</span>{{end}}
+                {{if hasSlot . "top"}}<span class="sec-tag sec-top">第一推荐</span>{{end}}
+                {{if hasSlot . "featured"}}<span class="sec-tag sec-featured">第二精选</span>{{end}}
+                {{if hasSlot . "quick"}}<span class="sec-tag">名录速达</span>{{end}}
+                {{if and (not (hasSlot . "gold")) (not (hasSlot . "top")) (not (hasSlot . "featured")) (not (hasSlot . "quick"))}}<span class="adm-url-sub">未加入推荐位</span>{{end}}
+              </td>
               <td>{{.TodayClicks}} / {{.TotalClicks}}</td>
               <td class="adm-ops">
                 <a href="{{$.AdminBase}}/sites?edit={{.ID}}" class="adm-btn-xs">编辑</a>
@@ -384,7 +398,7 @@
         <thead><tr><th>排序</th><th>ID</th><th>分类名称（可改名保存）</th><th>包含站点数</th><th>操作</th></tr></thead>
         <tbody id="sortableCatsBody">
           {{range $idx, $cat := .Categories}}
-          <tr data-id="{{$cat.ID}}" draggable="true">
+          <tr data-id="{{$cat.ID}}">
             <td class="adm-sort-cell">
               <div class="adm-sort-row">
                 <span class="adm-drag-handle" title="按住上下拖动调整分类顺序">⋮⋮</span>
@@ -512,11 +526,11 @@
           <input type="url" name="source_url" id="channelUrlInput" value="{{if .EditChannel}}{{.EditChannel.SourceURL}}{{end}}" placeholder="https://example.com/feed.xml">
         </label>
         <div class="adm-span-2 adm-ico-field">
-          <span>目录平台 ICO 图标（留空自动抓取，或点击右侧实时获取并缓存）</span>
+          <span>目录平台 ICO 图标（直接复用对方远程 ICO 地址，不保存本地文件；抓不到自动显示短字图标）</span>
           <div class="adm-ico-row">
-            <img id="channelIconPreview" src="{{if .EditChannel}}/channel-favicon/{{.EditChannel.ID}}{{else}}data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='6' fill='%23e2e8f0'/%3E%3C/svg%3E{{end}}" alt="目录图标预览" class="adm-site-ico-preview">
-            <input type="text" id="channelIconUrlInput" name="icon_url" value="{{if .EditChannel}}{{.EditChannel.IconURL}}{{end}}" placeholder="留空自动探测目标站 ICO，也可填 /favicon-cache/... 或图片 URL">
-            <button type="button" id="fetchChannelIcoBtn" class="adm-btn adm-btn-ghost">自动获取平台 ICO</button>
+            <img id="channelIconPreview" src="{{if .EditChannel}}{{channelIconURL .EditChannel}}{{else}}{{textIconURL "源" "#20c4ab"}}{{end}}" alt="目录图标预览" class="adm-site-ico-preview" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{if .EditChannel}}{{channelFallbackIcon .EditChannel}}{{else}}{{textIconURL "源" "#20c4ab"}}{{end}}';">
+            <input type="text" id="channelIconUrlInput" name="icon_url" value="{{if .EditChannel}}{{.EditChannel.IconURL}}{{end}}" placeholder="留空自动探测对方远程 ICO，也可直接填 https://... 图标地址">
+            <button type="button" id="fetchChannelIcoBtn" class="adm-btn adm-btn-ghost">探测对方 ICO</button>
           </div>
           <small id="fetchChannelIcoHint" class="adm-ico-hint"></small>
         </div>
@@ -533,7 +547,7 @@
             <td>#{{.ID}}</td>
             <td>
               <div class="adm-site-cell">
-                <img src="/channel-favicon/{{.ID}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy">
+                <img src="{{channelIconURL .}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{channelFallbackIcon .}}';">
                 <div><strong>{{.Name}}</strong> <span class="sec-tag">{{.Badge}}</span></div>
               </div>
             </td>
@@ -716,8 +730,147 @@
     </section>
 
     {{else if eq .Section "pages"}}
+    <section class="adm-panel" id="homeSlotsManager">
+      <div class="adm-panel-head">
+        <h2>首页推荐位编排（直接挂载普通分类站点 · 支持拖动排序 · 不影响普通分类与榜单）</h2>
+        <span class="adm-url-sub">点选下方任一推荐位，可搜索站内任意分类站点加入，按住 ⋮⋮ 拖动即可即时调整首页展示顺序，也可随时取消显示。<span id="homeSlotSortNotice" class="adm-sort-notice"></span></span>
+      </div>
+      <div class="adm-slot-tabs" id="homeSlotTabs">
+        <button type="button" class="adm-slot-tab {{if eq .ActiveHomeSlot "gold"}}active{{end}}" data-slot="gold">黄金推荐位 ({{len .GoldSlotSites}})</button>
+        <button type="button" class="adm-slot-tab {{if eq .ActiveHomeSlot "top"}}active{{end}}" data-slot="top">第一推荐区 ({{len .TopSlotSites}})</button>
+        <button type="button" class="adm-slot-tab {{if eq .ActiveHomeSlot "featured"}}active{{end}}" data-slot="featured">第二精选区 ({{len .FeaturedSlotSites}})</button>
+        <button type="button" class="adm-slot-tab {{if eq .ActiveHomeSlot "quick"}}active{{end}}" data-slot="quick">热门名录速达 ({{len .QuickSlotSites}})</button>
+      </div>
+
+      <div class="adm-slot-picker">
+        <input type="search" id="slotSearchKeyword" class="adm-input-sm" style="min-width:220px;flex:1;" placeholder="输入站点名称或域名，从普通分类搜索添加到当前推荐位...">
+        <select id="slotSearchCat" class="adm-select-xs">
+          <option value="0">全部分类</option>
+          {{range .Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+        <button type="button" id="slotSearchBtn" class="adm-btn adm-btn-primary">搜索站内站点</button>
+      </div>
+      <div id="slotSearchResults" class="adm-slot-search-results" style="display:none;"></div>
+
+      <div class="adm-slot-pane" data-slot-pane="gold" style="{{if ne .ActiveHomeSlot "gold"}}display:none;{{end}}">
+        <div class="adm-panel-head" style="margin-bottom:8px;">
+          <span class="adm-url-sub">黄金推荐位当前共 <strong>{{len .GoldSlotSites}}</strong> 站（建议 6 站）</span>
+          <form method="post" action="{{$.AdminBase}}/home-slots/reset-sort" class="adm-inline-form">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <input type="hidden" name="slot" value="gold">
+            <button type="submit" class="adm-btn-xs">恢复默认权重排序</button>
+          </form>
+        </div>
+        <table class="adm-table">
+          <thead><tr><th style="width:110px;">拖动排序</th><th>站点</th><th>原属普通分类</th><th>操作</th></tr></thead>
+          <tbody id="sortableHomeSlot-gold" data-slot="gold">
+            {{range $idx, $s := .GoldSlotSites}}
+            <tr data-id="{{$s.ID}}">
+              <td class="adm-sort-cell"><div class="adm-sort-row"><span class="adm-drag-handle" title="按住上下拖动调整首页顺序">⋮⋮</span><span class="adm-sort-badge is-manual" data-role="slot-pos">#{{add $idx 1}}</span></div></td>
+              <td><div class="adm-site-cell"><img src="{{siteIconURL $s}}" alt="{{$s.Name}}" class="adm-site-ico" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon $s}}';"><div><strong>{{$s.Name}}</strong><div class="adm-sub-url">{{$s.URL}}</div></div></div></td>
+              <td>{{index $.CatNames $s.CategoryID}}</td>
+              <td class="adm-ops">
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="gold"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="pin"><button type="submit" class="adm-btn-xs">置顶</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="gold"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="up"><button type="submit" class="adm-btn-xs">↑</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="gold"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="down"><button type="submit" class="adm-btn-xs">↓</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/remove" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="gold"><input type="hidden" name="site_id" value="{{$s.ID}}"><button type="submit" class="adm-btn-xs adm-btn-danger">移出此位</button></form>
+              </td>
+            </tr>
+            {{else}}<tr><td colspan="4" class="adm-empty">当前黄金推荐位暂无挂载站点，可在上方搜索添加。</td></tr>{{end}}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="adm-slot-pane" data-slot-pane="top" style="{{if ne .ActiveHomeSlot "top"}}display:none;{{end}}">
+        <div class="adm-panel-head" style="margin-bottom:8px;">
+          <span class="adm-url-sub">第一推荐区当前共 <strong>{{len .TopSlotSites}}</strong> 站（建议 10 站）</span>
+          <form method="post" action="{{$.AdminBase}}/home-slots/reset-sort" class="adm-inline-form">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <input type="hidden" name="slot" value="top">
+            <button type="submit" class="adm-btn-xs">恢复默认权重排序</button>
+          </form>
+        </div>
+        <table class="adm-table">
+          <thead><tr><th style="width:110px;">拖动排序</th><th>站点</th><th>原属普通分类</th><th>操作</th></tr></thead>
+          <tbody id="sortableHomeSlot-top" data-slot="top">
+            {{range $idx, $s := .TopSlotSites}}
+            <tr data-id="{{$s.ID}}">
+              <td class="adm-sort-cell"><div class="adm-sort-row"><span class="adm-drag-handle" title="按住上下拖动调整首页顺序">⋮⋮</span><span class="adm-sort-badge is-manual" data-role="slot-pos">#{{add $idx 1}}</span></div></td>
+              <td><div class="adm-site-cell"><img src="{{siteIconURL $s}}" alt="{{$s.Name}}" class="adm-site-ico" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon $s}}';"><div><strong>{{$s.Name}}</strong><div class="adm-sub-url">{{$s.URL}}</div></div></div></td>
+              <td>{{index $.CatNames $s.CategoryID}}</td>
+              <td class="adm-ops">
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="top"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="pin"><button type="submit" class="adm-btn-xs">置顶</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="top"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="up"><button type="submit" class="adm-btn-xs">↑</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="top"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="down"><button type="submit" class="adm-btn-xs">↓</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/remove" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="top"><input type="hidden" name="site_id" value="{{$s.ID}}"><button type="submit" class="adm-btn-xs adm-btn-danger">移出此位</button></form>
+              </td>
+            </tr>
+            {{else}}<tr><td colspan="4" class="adm-empty">当前第一推荐区暂无挂载站点，可在上方搜索添加。</td></tr>{{end}}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="adm-slot-pane" data-slot-pane="featured" style="{{if ne .ActiveHomeSlot "featured"}}display:none;{{end}}">
+        <div class="adm-panel-head" style="margin-bottom:8px;">
+          <span class="adm-url-sub">第二精选区当前共 <strong>{{len .FeaturedSlotSites}}</strong> 站（建议 15 站）</span>
+          <form method="post" action="{{$.AdminBase}}/home-slots/reset-sort" class="adm-inline-form">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <input type="hidden" name="slot" value="featured">
+            <button type="submit" class="adm-btn-xs">恢复默认权重排序</button>
+          </form>
+        </div>
+        <table class="adm-table">
+          <thead><tr><th style="width:110px;">拖动排序</th><th>站点</th><th>原属普通分类</th><th>操作</th></tr></thead>
+          <tbody id="sortableHomeSlot-featured" data-slot="featured">
+            {{range $idx, $s := .FeaturedSlotSites}}
+            <tr data-id="{{$s.ID}}">
+              <td class="adm-sort-cell"><div class="adm-sort-row"><span class="adm-drag-handle" title="按住上下拖动调整首页顺序">⋮⋮</span><span class="adm-sort-badge is-manual" data-role="slot-pos">#{{add $idx 1}}</span></div></td>
+              <td><div class="adm-site-cell"><img src="{{siteIconURL $s}}" alt="{{$s.Name}}" class="adm-site-ico" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon $s}}';"><div><strong>{{$s.Name}}</strong><div class="adm-sub-url">{{$s.URL}}</div></div></div></td>
+              <td>{{index $.CatNames $s.CategoryID}}</td>
+              <td class="adm-ops">
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="featured"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="pin"><button type="submit" class="adm-btn-xs">置顶</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="featured"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="up"><button type="submit" class="adm-btn-xs">↑</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="featured"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="down"><button type="submit" class="adm-btn-xs">↓</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/remove" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="featured"><input type="hidden" name="site_id" value="{{$s.ID}}"><button type="submit" class="adm-btn-xs adm-btn-danger">移出此位</button></form>
+              </td>
+            </tr>
+            {{else}}<tr><td colspan="4" class="adm-empty">当前第二精选区暂无挂载站点，可在上方搜索添加。</td></tr>{{end}}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="adm-slot-pane" data-slot-pane="quick" style="{{if ne .ActiveHomeSlot "quick"}}display:none;{{end}}">
+        <div class="adm-panel-head" style="margin-bottom:8px;">
+          <span class="adm-url-sub">热门名录速达当前共 <strong>{{len .QuickSlotSites}}</strong> 站（建议 28 站）</span>
+          <form method="post" action="{{$.AdminBase}}/home-slots/reset-sort" class="adm-inline-form">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <input type="hidden" name="slot" value="quick">
+            <button type="submit" class="adm-btn-xs">恢复默认权重排序</button>
+          </form>
+        </div>
+        <table class="adm-table">
+          <thead><tr><th style="width:110px;">拖动排序</th><th>站点</th><th>原属普通分类</th><th>操作</th></tr></thead>
+          <tbody id="sortableHomeSlot-quick" data-slot="quick">
+            {{range $idx, $s := .QuickSlotSites}}
+            <tr data-id="{{$s.ID}}">
+              <td class="adm-sort-cell"><div class="adm-sort-row"><span class="adm-drag-handle" title="按住上下拖动调整首页顺序">⋮⋮</span><span class="adm-sort-badge is-manual" data-role="slot-pos">#{{add $idx 1}}</span></div></td>
+              <td><div class="adm-site-cell"><img src="{{siteIconURL $s}}" alt="{{$s.Name}}" class="adm-site-ico" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon $s}}';"><div><strong>{{$s.Name}}</strong><div class="adm-sub-url">{{$s.URL}}</div></div></div></td>
+              <td>{{index $.CatNames $s.CategoryID}}</td>
+              <td class="adm-ops">
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="quick"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="pin"><button type="submit" class="adm-btn-xs">置顶</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="quick"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="up"><button type="submit" class="adm-btn-xs">↑</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/move" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="quick"><input type="hidden" name="site_id" value="{{$s.ID}}"><input type="hidden" name="dir" value="down"><button type="submit" class="adm-btn-xs">↓</button></form>
+                <form method="post" action="{{$.AdminBase}}/home-slots/remove" class="adm-inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="slot" value="quick"><input type="hidden" name="site_id" value="{{$s.ID}}"><button type="submit" class="adm-btn-xs adm-btn-danger">移出此位</button></form>
+              </td>
+            </tr>
+            {{else}}<tr><td colspan="4" class="adm-empty">当前热门名录速达暂无挂载站点，可在上方搜索添加。</td></tr>{{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="adm-panel">
-      <h2>首页「黄金推荐位」与「三列图片广告位」自助管理</h2>
+      <h2>黄金推荐位标题与顶部三列广告位设置</h2>
       <form method="post" action="{{$.AdminBase}}/pages/promo" class="adm-form-stack" id="promoForm">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
         <div class="adm-form-grid">
@@ -726,9 +879,9 @@
           <label class="adm-span-2">右侧按钮跳转链接<input type="text" name="gold_spot_action_url" value="{{if .Settings.GoldSpotActionURL}}{{.Settings.GoldSpotActionURL}}{{else}}/send.html{{end}}"></label>
         </div>
 
-        <h3 style="margin:10px 0 4px;font-size:14px;">黄金推荐位（6 席，清空某行名称和链接可隐藏该席）</h3>
+        <h3 style="margin:10px 0 4px;font-size:14px;">额外自定义外链推荐位（选填，留空则完全使用上方挂载的站内分类站点）</h3>
         <table class="adm-table">
-          <thead><tr><th>#</th><th>站点名称</th><th>简短介绍</th><th>跳转链接</th><th>图标地址（支持本地上传）</th></tr></thead>
+          <thead><tr><th>#</th><th>站点名称</th><th>简短介绍</th><th>跳转链接</th><th>远程图标地址（留空显示短字）</th></tr></thead>
           <tbody>
             {{range $i, $sp := .GoldSpotsForm}}
             <tr>
@@ -738,8 +891,7 @@
               <td><input type="text" name="spot_url" value="{{$sp.URL}}" class="adm-input-sm" style="width:190px;" placeholder="https://..."></td>
               <td>
                 <div class="adm-inline-row" style="gap:6px;">
-                  <input type="text" name="spot_icon" value="{{$sp.IconURL}}" class="adm-input-sm adm-upload-target" style="min-width:160px;" placeholder="https:// 或 /media/...">
-                  <button type="button" class="adm-btn-xs adm-upload-asset-btn">上传图标</button>
+                  <input type="text" name="spot_icon" value="{{$sp.IconURL}}" class="adm-input-sm" style="min-width:160px;" placeholder="远程图标 https://...">
                 </div>
               </td>
             </tr>
@@ -924,11 +1076,11 @@
         </label>
 
         <div class="adm-span-2 adm-ico-field">
-          <span>资源站平台 ICO 图标（支持从抓取地址自动回退主站探测并缓存）</span>
+          <span>资源站平台 ICO 图标（直接复用对方远程地址，不保存本地；抓不到自动显示短字图标）</span>
           <div class="adm-ico-row">
-            <img id="crawlIconPreview" src="{{if .EditSource}}/crawler-favicon/{{.EditSource.ID}}{{else}}data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='6' fill='%23e2e8f0'/%3E%3C/svg%3E{{end}}" alt="信源图标预览" class="adm-site-ico-preview">
-            <input type="text" id="crawlIconUrlInput" name="icon_url" value="{{if .EditSource}}{{.EditSource.IconURL}}{{end}}" placeholder="留空自动获取主站 ICO，也可填 /favicon-cache/... 或图片 URL">
-            <button type="button" id="fetchCrawlIcoBtn" class="adm-btn adm-btn-ghost">自动获取平台 ICO</button>
+            <img id="crawlIconPreview" src="{{if .EditSource}}{{crawlerIconURL .EditSource}}{{else}}{{textIconURL "源" "#0ea5e9"}}{{end}}" alt="信源图标预览" class="adm-site-ico-preview" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{if .EditSource}}{{crawlerFallbackIcon .EditSource}}{{else}}{{textIconURL "源" "#0ea5e9"}}{{end}}';">
+            <input type="text" id="crawlIconUrlInput" name="icon_url" value="{{if .EditSource}}{{.EditSource.IconURL}}{{end}}" placeholder="留空自动探测对方远程 ICO，也可直接填 https://... 图标地址">
+            <button type="button" id="fetchCrawlIcoBtn" class="adm-btn adm-btn-ghost">探测对方 ICO</button>
           </div>
           <small id="fetchCrawlIcoHint" class="adm-ico-hint"></small>
         </div>
@@ -1018,7 +1170,7 @@
             <td>#{{.ID}}</td>
             <td>
               <div class="adm-site-cell">
-                <img src="/crawler-favicon/{{.ID}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy">
+                <img src="{{crawlerIconURL .}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{crawlerFallbackIcon .}}';">
                 <div>
                   <strong>{{.Name}}</strong> <span class="sec-tag">{{.Badge}}</span>
                   <div class="adm-mono adm-url-sub">{{.URL}}</div>
@@ -1552,7 +1704,7 @@
           .then(function (d) {
             if (d.ok) {
               iconInput.value = d.icon_url;
-              preview.src = d.icon_url + "?t=" + Date.now();
+              preview.src = d.icon_url;
               hint.textContent = "获取成功（来源：" + d.source + "）";
               hint.style.color = "#059669";
             } else {
@@ -1867,16 +2019,21 @@
     function bindTableDragSort(tbodyId, apiPath, noticeId, extraParamsFn, onSaved) {
       var tbody = document.getElementById(tbodyId);
       if (!tbody) return;
-      var draggingRow = null;
+      var draggingRow = null, original, dropped, saving = false;
+      tbody.querySelectorAll(".adm-drag-handle").forEach(function (handle) {
+        handle.draggable = true;
+      });
       var noticeEl = document.getElementById(noticeId);
 
       tbody.addEventListener("dragstart", function (e) {
-        if (e.target && e.target.closest("input, button, a, select, textarea")) {
+        if (saving || !e.target.closest(".adm-drag-handle")) {
           e.preventDefault();
           return;
         }
         var tr = e.target.closest("tr[data-id]");
         if (!tr) return;
+        original = Array.from(tbody.rows);
+        dropped = false;
         draggingRow = tr;
         tr.classList.add("is-dragging");
         if (e.dataTransfer) {
@@ -1892,13 +2049,16 @@
         if (!target || target === draggingRow) return;
         tbody.querySelectorAll("tr.is-drag-over").forEach(function (el) { el.classList.remove("is-drag-over"); });
         target.classList.add("is-drag-over");
-        var rect = target.getBoundingClientRect();
-        var after = (e.clientY - rect.top) > rect.height / 2;
-        tbody.insertBefore(draggingRow, after ? target.nextSibling : target);
+
       });
 
       tbody.addEventListener("drop", function (e) {
         if (!draggingRow) return;
+        var target = e.target.closest("tr[data-id]");
+        if (target && target !== draggingRow) {
+          dropped = true;
+          tbody.insertBefore(draggingRow, target.rowIndex > draggingRow.rowIndex ? target.nextSibling : target);
+        }
         e.preventDefault();
         tbody.querySelectorAll("tr.is-drag-over").forEach(function (el) { el.classList.remove("is-drag-over"); });
       });
@@ -1908,7 +2068,8 @@
         draggingRow.classList.remove("is-dragging");
         tbody.querySelectorAll("tr.is-drag-over").forEach(function (el) { el.classList.remove("is-drag-over"); });
         draggingRow = null;
-
+        if (!dropped) return;
+        saving = true;
         var ids = Array.from(tbody.querySelectorAll("tr[data-id]")).map(function (tr) {
           return tr.getAttribute("data-id");
         }).filter(Boolean);
@@ -1934,20 +2095,25 @@
               noticeEl.textContent = " · 拖拽排序已自动保存，前台已同步";
               noticeEl.style.color = "#059669";
             }
-          } else if (noticeEl) {
-            noticeEl.textContent = " · 保存失败：" + ((d && d.error) || "未知错误");
+          } else {
+            tbody.append(...original);
+            if (noticeEl) noticeEl.textContent = " · 保存失败：" + ((d && d.error) || "未知错误");
             noticeEl.style.color = "#dc2626";
           }
         }).catch(function () {
+          tbody.append(...original);
           if (noticeEl) {
             noticeEl.textContent = " · 网络异常，排序未保存";
             noticeEl.style.color = "#dc2626";
           }
-        });
+        }).finally(function () { saving = false; });
       });
     }
 
     bindTableDragSort("sortableSitesBody", "/api/sites/reorder", "sortSaveNotice", function (tbody, p) {
+      p.set("slot", tbody.dataset.slot || "");
+      p.set("cat", tbody.dataset.cat);
+      p.set("page_sort", "1");
       p.set("offset", tbody.getAttribute("data-offset") || "0");
     }, function (tbody, d) {
       var orders = (d && d.orders) || {};
@@ -1971,6 +2137,74 @@
         if (pos) pos.textContent = "#" + (idx + 1);
       });
     });
+
+    const tabs = document.getElementById("homeSlotTabs");
+    if (tabs) {
+      const results = document.getElementById("slotSearchResults");
+      const keyword = document.getElementById("slotSearchKeyword");
+      const category = document.getElementById("slotSearchCat");
+      const activeSlot = () => tabs.querySelector(".active").dataset.slot;
+      let request = 0;
+      tabs.querySelectorAll("button").forEach(tab => {
+        const slot = tab.dataset.slot;
+        bindTableDragSort("sortableHomeSlot-" + slot, "/api/home-slots/reorder", "homeSlotSortNotice",
+          (_, params) => params.set("slot", slot),
+          body => Array.from(body.rows).forEach((row,i) => {
+            row.querySelector('[data-role="slot-pos"]').textContent = "#" + (i+1);
+          }));
+        tab.onclick = () => {
+          tabs.querySelector(".active").classList.remove("active");
+          tab.classList.add("active");
+          document.querySelectorAll("[data-slot-pane]").forEach(pane => {
+            pane.style.display = pane.dataset.slotPane === slot ? "" : "none";
+          });
+          document.getElementById("homeSlotSortNotice").textContent = "";
+          history.replaceState(null, "", adminBase + "/pages?slot=" + slot);
+          if (results.style.display !== "none") searchSites();
+        };
+      });
+      async function searchSites() {
+        const seq = ++request;
+        const slot = activeSlot();
+        const params = new URLSearchParams({cat:category.value, q:keyword.value.trim()});
+        results.style.display = "block";
+        results.textContent = "正在搜索…";
+        try {
+          const response = await fetch(adminBase + "/api/sites/search?" + params);
+          const data = await response.json();
+          if (seq !== request) return;
+          if (!data.ok) throw Error();
+          results.textContent = data.items.length ? "" : "没有匹配的站点";
+          data.items.forEach(site => {
+            const added = (site.home_slots || []).includes(slot);
+            const form = document.createElement("form");
+            form.className = "adm-slot-search-row";
+            form.method = "post";
+            form.action = adminBase + "/home-slots/" + (added ? "remove" : "add");
+            for (const [name,value] of Object.entries({csrf_token:pageCSRF,slot,site_id:site.id})) {
+              const input = document.createElement("input");
+              input.type = "hidden";
+              input.name = name;
+              input.value = value;
+              form.append(input);
+            }
+            const label = document.createElement("span");
+            label.textContent = site.name + " · " + site.category_name + " · " + site.url;
+            const button = document.createElement("button");
+            button.className = "adm-btn-xs " + (added ? "adm-btn-danger" : "adm-btn-primary");
+            button.textContent = added ? "移出此位" : "加入此位";
+            form.append(label,button);
+            results.append(form);
+          });
+          if (data.items.length === 30) results.append("最多显示 30 条，请输入名称或域名缩小范围。");
+        } catch {
+          if (seq === request) results.textContent = "搜索失败，请刷新后重试";
+        }
+      }
+      document.getElementById("slotSearchBtn").onclick = searchSites;
+      category.onchange = searchSites;
+      keyword.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); searchSites(); } };
+    }
 
     // 已发布文章多选批量删除 + 来源快捷筛选
     var artTable = document.getElementById("publishedArticlesTable");
@@ -2104,6 +2338,14 @@
           var act = btn.getAttribute("data-action");
           var ids = (siteBatchIds.value || "").split(",").filter(Boolean);
           if (!ids.length) return;
+          if (act === "add_slot" || act === "remove_slot") {
+            const slot = siteBatchForm.elements.batch_slot.value;
+            if (!slot || (slot === "all" && act === "add_slot")) {
+              alert("请先选择具体的首页推荐位");
+              return;
+            }
+            if (slot === "all" && !confirm("取消所选站点的全部首页推荐？原分类和榜单会保留。")) return;
+          }
           if (act === "move" && (!siteTargetCat || siteTargetCat.value === "0")) {
             alert("请先在左侧选择目标分类");
             return;

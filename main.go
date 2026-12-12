@@ -27,7 +27,7 @@ import (
 	"time"
 )
 
-//go:embed templates/*.html static/css/* static/js/* static/img/tools/* seed_bidianer.json seed_daohangtx.json seed_qqdhtx.json VERSION
+//go:embed templates/*.html static/css/* static/js/* seed_bidianer.json seed_daohangtx.json seed_qqdhtx.json VERSION
 var embeddedFS embed.FS
 
 // buildVersion 允许在编译时通过 -ldflags "-X main.buildVersion=vX.Y.Z" 注入版本号。
@@ -71,7 +71,6 @@ type PageData struct {
 	Settings    SiteSettings
 
 	// 首页数据
-	SpotSites     []Site
 	GoldSpots     []GoldSpotItem
 	HomeBanners   []HomeBanner
 	TopSites      []Site
@@ -107,11 +106,11 @@ type PageData struct {
 	ActiveCrawlSources int
 	TotalArticles      int
 	Article            Article
-	Software     SoftwareItem
-	DetailKind   string // "article" | "software"
-	ActiveTool   string
-	RankMode     string
-	RankedSites  []Site
+	Software           SoftwareItem
+	DetailKind         string // "article" | "software"
+	ActiveTool         string
+	RankMode           string
+	RankedSites        []Site
 
 	// 单页 & 表单状态
 	PageKey    string // "about" | "ad" | "send" | "idea"
@@ -273,6 +272,22 @@ func newApp(store *Store) (*App, error) {
 		"siteGoURL": func(s Site) string {
 			return fmt.Sprintf("/go/%d", s.ID)
 		},
+		"siteIconURL": func(s Site) string {
+			if isSafeHTTPURL(s.IconURL) {
+				return s.IconURL
+			}
+			return fmt.Sprintf("/favicon/%d", s.ID)
+		},
+		"siteFallbackIcon": func(s Site) string {
+			lbl := firstShortLabel(s.IconText, firstShortLabel(s.Name, "站"))
+			return textIconPath(lbl, s.IconBg)
+		},
+		"textIconURL": func(text, bg string) string {
+			return textIconPath(text, bg)
+		},
+		"hasSlot": func(s Site, slot string) bool {
+			return SiteHasSlot(s, slot)
+		},
 		"hostOf": hostFromURL,
 		"nl2br": func(s string) template.HTML {
 			escaped := template.HTMLEscapeString(s)
@@ -310,11 +325,9 @@ func newApp(store *Store) (*App, error) {
 		return nil, fmt.Errorf("解析后台模板失败: %w", err)
 	}
 
-	cacheDir := filepath.Join("data", "favicons")
 	mediaDir := filepath.Join("data", "media")
 	sitemapPath := filepath.Join("data", "sitemap.xml")
 	if store.filePath != "" {
-		cacheDir = filepath.Join(filepath.Dir(store.filePath), "favicons")
 		mediaDir = filepath.Join(filepath.Dir(store.filePath), "media")
 		sitemapPath = filepath.Join(filepath.Dir(store.filePath), "sitemap.xml")
 	}
@@ -322,7 +335,7 @@ func newApp(store *Store) (*App, error) {
 		store:          store,
 		captcha:        NewCaptchaManager(),
 		adminAuth:      NewAdminAuth(),
-		favicon:        NewFaviconService(cacheDir, false),
+		favicon:        NewFaviconService(false),
 		crawler:        NewCrawlerService(store, false),
 		media:          NewMediaStorageService(mediaDir, store, false),
 		sitemap:        NewSitemapService(store, sitemapPath),
@@ -357,6 +370,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /api/sites", a.handleAPISites)
 	mux.HandleFunc("GET /api/client-ip", a.handleAPIClientIP)
 	mux.HandleFunc("GET /favicon/{id}", a.handleSiteFavicon)
+	mux.HandleFunc("GET /icon-text", a.handleTextIcon)
 	mux.HandleFunc("GET /tool-favicon/{id}", a.handleToolFavicon)
 	mux.HandleFunc("GET /channel-favicon/{id}", a.handleChannelFavicon)
 	mux.HandleFunc("GET /crawler-favicon/{id}", a.handleCrawlerFavicon)
@@ -474,27 +488,38 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if len(funArticles) > 6 {
 		funArticles = funArticles[:6]
 	}
-	topSites := a.store.SitesBySection("top")
-	spotSites := topSites
-	if len(spotSites) > 6 {
-		spotSites = spotSites[:6]
-	}
-	goldSpots := settings.GoldSpots
-	if len(goldSpots) == 0 {
-		for _, s := range spotSites {
-			goldSpots = append(goldSpots, GoldSpotItem{
-				Name:   s.Name,
-				Desc:   s.Desc,
-				URL:    fmt.Sprintf("/go/%d", s.ID),
-				SiteID: s.ID,
-			})
+	topSites := a.store.SitesByHomeSlot("top")
+	goldSites := a.store.SitesByHomeSlot("gold")
+	goldSpots := make([]GoldSpotItem, 0, len(goldSites)+len(settings.GoldSpots))
+	for _, s := range goldSites {
+		ico := fmt.Sprintf("/favicon/%d", s.ID)
+		if isSafeHTTPURL(s.IconURL) {
+			ico = s.IconURL
 		}
+		goldSpots = append(goldSpots, GoldSpotItem{
+			Name:     s.Name,
+			Desc:     s.Desc,
+			URL:      fmt.Sprintf("/html/ls/%d/%d.html", s.CategoryID, s.ID),
+			IconURL:  ico,
+			IconText: firstShortLabel(s.IconText, firstShortLabel(s.Name, "站")),
+			IconBg:   s.IconBg,
+			SiteID:   s.ID,
+		})
+	}
+	for _, sp := range settings.GoldSpots {
+		if sp.SiteID > 0 {
+			continue
+		}
+		if sp.IconText == "" {
+			sp.IconText = firstShortLabel(sp.Name, "推")
+		}
+		if sp.IconBg == "" {
+			sp.IconBg = "#20c4ab"
+		}
+		goldSpots = append(goldSpots, sp)
 	}
 	homeBanners := settings.HomeBanners
-	quickSites := a.store.SitesBySection("quick")
-	if len(quickSites) > 28 {
-		quickSites = quickSites[:28]
-	}
+	quickSites := a.store.SitesByHomeSlot("quick")
 
 	can := canonicalURL(r)
 	a.render(w, "index.html", PageData{
@@ -506,11 +531,10 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		HeroHeader:    true,
 		JSONLD:        a.buildJSONLD("WebSite", settings.SiteTitle, settings.Description, can),
 		Settings:      settings,
-		SpotSites:     spotSites,
 		GoldSpots:     goldSpots,
 		HomeBanners:   homeBanners,
 		TopSites:      topSites,
-		FeaturedSites: a.store.SitesBySection("featured"),
+		FeaturedSites: a.store.SitesByHomeSlot("featured"),
 		QuickSites:    quickSites,
 		Softwares:     a.store.Softwares(),
 		UpdateNews:    updateNews,
@@ -1261,13 +1285,13 @@ func buildTrendSVG(site Site) template.HTML {
 
 func renderToolSVG(iconType string) template.HTML {
 	icons := map[string]string{
-		"phone": `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`,
-		"ping": `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>`,
-		"image": `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><text x="12" y="16" text-anchor="middle" fill="#fff" stroke="none" font-size="11" font-weight="700">秀</text></svg>`,
-		"whois": `<svg viewBox="0 0 24 24" fill="none" stroke="#1e40af" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/></svg>`,
+		"phone":  `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`,
+		"ping":   `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>`,
+		"image":  `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><text x="12" y="16" text-anchor="middle" fill="#fff" stroke="none" font-size="11" font-weight="700">秀</text></svg>`,
+		"whois":  `<svg viewBox="0 0 24 24" fill="none" stroke="#1e40af" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/></svg>`,
 		"avatar": `<svg viewBox="0 0 24 24" fill="none"><ellipse cx="12" cy="12" rx="6.5" ry="7.5" fill="#1e293b"/><ellipse cx="12" cy="13.5" rx="4.2" ry="5" fill="#fff"/><circle cx="10" cy="9" r="1" fill="#fff"/><circle cx="14" cy="9" r="1" fill="#fff"/><polygon points="9.6,10.8 14.4,10.8 12,12.6" fill="#f59e0b"/><rect x="7.5" y="11.6" width="9" height="1.8" rx="0.9" fill="#ef4444"/><circle cx="16.8" cy="16.8" r="3" fill="#ef4444"/></svg>`,
 		"base64": `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><circle cx="8" cy="13" r="3.2"/><circle cx="16" cy="13" r="3.2"/><path d="M11.2 13h1.6M4.8 12.5 6 7M19.2 12.5 18 7"/></svg>`,
-		"ip": `<svg viewBox="0 0 24 24"><text x="12" y="16.5" text-anchor="middle" fill="#f97316" font-family="Arial,sans-serif" font-size="13" font-weight="800">IP</text></svg>`,
+		"ip":     `<svg viewBox="0 0 24 24"><text x="12" y="16.5" text-anchor="middle" fill="#f97316" font-family="Arial,sans-serif" font-size="13" font-weight="800">IP</text></svg>`,
 		"qrcode": `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM17 17h4v4h-4zM14 20h1"/></svg>`,
 		"rank":   `<svg viewBox="0 0 24 24"><circle cx="7.5" cy="8.5" r="2" fill="#2563eb"/><circle cx="12" cy="6.5" r="2" fill="#2563eb"/><circle cx="16.5" cy="8.5" r="2" fill="#2563eb"/><path d="M7.5 14.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4c0 1.8-1.3 3-4.5 3s-4.5-1.2-4.5-3z" fill="#2563eb"/><text x="12" y="16" text-anchor="middle" fill="#fff" font-size="6.5" font-weight="700">du</text></svg>`,
 		"hash":   `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>`,

@@ -326,7 +326,7 @@ func TestFaviconFetchAndSecurity(t *testing.T) {
 	validPNG := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
 
 	// 1. 生产模式 (allowPrivateIP=false) 必须拦截内网/回环地址防 SSRF
-	prodFav := NewFaviconService(t.TempDir(), false)
+	prodFav := NewFaviconService(false)
 	if _, _, _, err := prodFav.FetchForURL("http://127.0.0.1:8080/", true); err == nil {
 		t.Fatalf("生产模式应拦截 127.0.0.1 回环抓取")
 	}
@@ -361,7 +361,7 @@ func TestFaviconFetchAndSecurity(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
-	testFav := NewFaviconService(t.TempDir(), true)
+	testFav := NewFaviconService(true)
 	testFav.client = &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			rec := httptest.NewRecorder()
@@ -371,7 +371,7 @@ func TestFaviconFetchAndSecurity(t *testing.T) {
 	}
 
 	fileA, ctA, _, err := testFav.FetchForURL("https://site-a.example.test/", false)
-	if err != nil || !strings.HasSuffix(fileA, ".png") || ctA != "image/png" {
+	if err != nil || fileA != "https://site-a.example.test/favicon.ico" || ctA != "image/png" {
 		t.Fatalf("A 站 /favicon.ico 抓取失败: file=%s ct=%s err=%v", fileA, ctA, err)
 	}
 	fileB, _, srcB, err := testFav.FetchForURL("https://site-b.example.test/", false)
@@ -421,16 +421,15 @@ func TestFaviconFetchAndSecurity(t *testing.T) {
 		t.Fatalf("后台抓取 ICO 返回异常: %s", recAPI.Body.String())
 	}
 	gotPath, _ := respMap["icon_url"].(string)
-	if !strings.HasPrefix(gotPath, "/favicon-cache/") {
+	if gotPath != fileA {
 		t.Fatalf("返回的 icon_url 格式异常: %q", gotPath)
 	}
 
-	// 4. 直接访问返回的 /favicon-cache/<file> 确认字节一致
-	reqCache := httptest.NewRequest(http.MethodGet, gotPath, nil)
+	// 已废弃的本地图标路由不能提供文件。
 	recCache := httptest.NewRecorder()
-	handler.ServeHTTP(recCache, reqCache)
-	if recCache.Code != http.StatusOK || !bytes.Equal(recCache.Body.Bytes(), validPNG) {
-		t.Fatalf("GET %s 返回内容不一致: code=%d", gotPath, recCache.Code)
+	handler.ServeHTTP(recCache, httptest.NewRequest(http.MethodGet, "/favicon-cache/old.png", nil))
+	if recCache.Code != 404 {
+		t.Fatal("本地缓存路由仍可访问")
 	}
 }
 
@@ -471,11 +470,8 @@ func TestExpandedSeedAndIncrementalMigration(t *testing.T) {
 		if !isSafeHTTPURL(tl.URL) {
 			t.Fatalf("工具 %s 链接非法: %q", tl.ID, tl.URL)
 		}
-		if tl.IconURL == "" || !strings.HasPrefix(tl.IconURL, "/static/img/tools/") {
-			t.Fatalf("工具 %s 缺少本地嵌入图标: %q", tl.ID, tl.IconURL)
-		}
-		if _, err := embeddedFS.ReadFile(strings.TrimPrefix(tl.IconURL, "/")); err != nil {
-			t.Fatalf("工具 %s 内嵌图标文件缺失: %v", tl.ID, err)
+		if tl.IconURL != "" && !isSafeHTTPURL(tl.IconURL) {
+			t.Fatalf("非远程图标 %s", tl.IconURL)
 		}
 	}
 	if len(store.SitesBySection("quick")) < 20 {
@@ -919,11 +915,11 @@ func TestHomeLinksPrioritizeHighWeightSites(t *testing.T) {
 func TestDaohangtxToolsAndAdminCRUD(t *testing.T) {
 	app, store, handler := newTestApp(t)
 
-	// 1. 首页「免费工具」直达外链 + 图标，/html/tools.html 包含全部 27 个外链卡片与静态图标 200
+	// 1. 首页「免费工具」直达外链 + 图标，/html/tools.html 包含全部 27 个外链卡片与短字兜底
 	reqHome := httptest.NewRequest(http.MethodGet, "/", nil)
 	recHome := httptest.NewRecorder()
 	handler.ServeHTTP(recHome, reqHome)
-	if !strings.Contains(recHome.Body.String(), `href="https://www.cfhezi.com/"`) || !strings.Contains(recHome.Body.String(), `/static/img/tools/cfhezi.png`) {
+	if !strings.Contains(recHome.Body.String(), `href="https://www.cfhezi.com/"`) || !strings.Contains(recHome.Body.String(), `/tool-favicon/cfhezi`) {
 		t.Fatalf("首页免费工具区块未正确渲染外链与图标")
 	}
 
@@ -937,13 +933,8 @@ func TestDaohangtxToolsAndAdminCRUD(t *testing.T) {
 		}
 	}
 
-	reqIcon := httptest.NewRequest(http.MethodGet, "/static/img/tools/cfhezi.png", nil)
-	recIcon := httptest.NewRecorder()
-	handler.ServeHTTP(recIcon, reqIcon)
-	if recIcon.Code != http.StatusOK || recIcon.Body.Len() < 100 {
-		t.Fatalf("静态工具图标访问异常: code=%d len=%d", recIcon.Code, recIcon.Body.Len())
-	}
-
+	app.favicon.allowPrivateIP = true
+	app.favicon.client = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) { return nil, fmt.Errorf("offline") })}
 	reqToolFav := httptest.NewRequest(http.MethodGet, "/tool-favicon/cfhezi", nil)
 	recToolFav := httptest.NewRecorder()
 	handler.ServeHTTP(recToolFav, reqToolFav)
@@ -1181,7 +1172,7 @@ func TestPagesRichTextInitialClicks15DayTrendSitemapAndPromo(t *testing.T) {
 		"spot_name":             {"自定义推荐站"},
 		"spot_desc":             {"自定义推荐简介"},
 		"spot_url":              {"https://custom-spot.example.test/"},
-		"spot_icon":             {"/media/spot1.png"},
+		"spot_icon":             {"https://custom-spot.example.test/spot1.png"},
 		"spot_site_id":          {"0"},
 		"banner_image":          {"/media/ad1.png", "", "/media/ad3.png"},
 		"banner_link":           {"https://ad1.example.test/", "/ad.html", "https://ad3.example.test/"},
@@ -1583,7 +1574,7 @@ func TestChannelsEditDeleteCrawlerFaviconAndNonDestructiveUpgrade(t *testing.T) 
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(`<!doctype html><html><head><link rel="icon" href="/assets/site.png"></head><body>ok</body></html>`))
 	})
-	app.favicon.cacheDir = t.TempDir()
+
 	app.favicon.client = &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			rec := httptest.NewRecorder()
@@ -1613,13 +1604,13 @@ func TestChannelsEditDeleteCrawlerFaviconAndNonDestructiveUpgrade(t *testing.T) 
 	loc, _ := url.QueryUnescape(recRefresh.Header().Get("Location"))
 
 	updatedSrc, _ := store.CrawlSourceByID(savedSrc.ID)
-	if !strings.HasPrefix(updatedSrc.IconURL, "/favicon-cache/") {
+	if updatedSrc.IconURL != "http://127.0.0.1:9999/assets/site.png" {
 		t.Fatalf("抓取源 RSS 子路径未自动回退抓到主站 ICO: src=%+v loc=%s", updatedSrc, loc)
 	}
 	recFav := httptest.NewRecorder()
 	handler.ServeHTTP(recFav, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/crawler-favicon/%d", savedSrc.ID), nil))
-	if recFav.Code != http.StatusOK || !strings.Contains(recFav.Header().Get("Content-Type"), "image/png") {
-		t.Fatalf("GET /crawler-favicon/%d 未返回真实图片: code=%d ct=%s", savedSrc.ID, recFav.Code, recFav.Header().Get("Content-Type"))
+	if recFav.Code != http.StatusFound || recFav.Header().Get("Location") != updatedSrc.IconURL {
+		t.Fatalf("GET /crawler-favicon/%d 未重定向到远程图标: code=%d ct=%s", savedSrc.ID, recFav.Code, recFav.Header().Get("Content-Type"))
 	}
 
 	// 4. 绝不覆盖服务器已修改/新增/删除的数据（模拟存量库升级重启）
@@ -2070,5 +2061,53 @@ func TestSecurityCaptchaActivitySitesBatchAndMonitor(t *testing.T) {
 	gotForce, _ := store.SiteByID(mOK.ID)
 	if gotForce.SubTitle != "更新后的新SEO标题" {
 		t.Fatalf("手动强制重抓未更新 SEO 副标题: got=%q", gotForce.SubTitle)
+	}
+}
+
+func TestHomeSlotIndependence(t *testing.T) {
+	_, store, _ := newTestApp(t)
+	top := store.SitesByHomeSlot("top")
+	gold := store.SitesByHomeSlot("gold")
+	if len(gold) != 6 || len(top) != 10 {
+		t.Fatal("初始推荐位迁移异常")
+	}
+	a, b := gold[0], gold[1]
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(store.AddSiteToHomeSlot(a.ID, "quick"))
+	check(store.ReorderHomeSlotSites("gold", []int{b.ID, a.ID}, 0))
+	if store.SitesByHomeSlot("gold")[0].ID != b.ID || store.SitesByHomeSlot("top")[0].ID != top[0].ID {
+		t.Fatal("推荐位串序")
+	}
+	check(store.RemoveSiteFromHomeSlot(a.ID, "gold"))
+	if store.ReorderHomeSlotSites("gold", []int{b.ID, a.ID}, 0) == nil {
+		t.Fatal("过期排序不得恢复已移出的站点")
+	}
+	st, _ := store.SiteByID(a.ID)
+	if SiteHasSlot(st, "gold") || !SiteHasSlot(st, "quick") || !SiteHasSlot(st, "top") {
+		t.Fatal("取消推荐影响其他位置")
+	}
+	_, err := store.UpdateSitesHomeSlotBatch([]int{a.ID}, "all", false)
+	check(err)
+	store, err = NewStore(store.filePath)
+	check(err)
+	st, _ = store.SiteByID(a.ID)
+	if len(st.HomeSlots) > 0 || st.Section != "normal" || st.SortOrder != a.SortOrder || st.CategoryID != a.CategoryID {
+		t.Fatal("取消推荐后重启丢失原分类或恢复了推荐")
+	}
+	for _, list := range [][]Site{store.SitesByCategory(a.CategoryID, ""), store.TopSites("total", 10000)} {
+		found := false
+		for _, site := range list {
+			if site.ID == a.ID {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("站点从分类或排行榜消失")
+		}
 	}
 }

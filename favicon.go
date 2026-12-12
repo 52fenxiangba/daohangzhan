@@ -12,8 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,34 +22,39 @@ import (
 const (
 	maxFaviconBytes = 512 * 1024
 	maxHTMLScanSize = 128 * 1024
-	faviconCacheTTL = 7 * 24 * time.Hour
+	faviconMemTTL   = 24 * time.Hour
 	negCacheTTL     = 15 * time.Minute
 )
 
 var (
-	reLinkTag       = regexp.MustCompile(`(?is)<link\b[^>]*>`)
-	reAttrRel       = regexp.MustCompile(`(?is)\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
-	reAttrHref      = regexp.MustCompile(`(?is)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
-	reCacheFileName = regexp.MustCompile(`^[a-f0-9]{16,64}\.(ico|png|jpg|jpeg|gif|webp|svg)$`)
-	reUnsafeSVG     = regexp.MustCompile(`(?is)<script\b|on[a-z]+\s*=|javascript:`)
+	reLinkTag   = regexp.MustCompile(`(?is)<link\b[^>]*>`)
+	reAttrRel   = regexp.MustCompile(`(?is)\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
+	reAttrHref  = regexp.MustCompile(`(?is)\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
+	reUnsafeSVG = regexp.MustCompile(`(?is)<script\b|on[a-z]+\s*=|javascript:`)
 )
 
-// FaviconService 负责抓取目标平台真实 favicon/icon 并缓存到本地磁盘。
+type cachedIconEntry struct {
+	RemoteURL   string
+	ContentType string
+	ExpiresAt   time.Time
+}
+
+// FaviconService 负责探测目标平台真实远程 favicon/icon URL（纯内存缓存，绝不保存 ICO 文件到本地磁盘）。
 type FaviconService struct {
-	cacheDir       string
 	allowPrivateIP bool
 	client         *http.Client
 
 	mu       sync.Mutex
 	inFlight map[string]chan struct{}
+	urlCache map[string]cachedIconEntry
 	negCache map[string]time.Time
 }
 
-func NewFaviconService(cacheDir string, allowPrivateIP bool) *FaviconService {
+func NewFaviconService(allowPrivateIP bool) *FaviconService {
 	svc := &FaviconService{
-		cacheDir:       cacheDir,
 		allowPrivateIP: allowPrivateIP,
 		inFlight:       make(map[string]chan struct{}),
+		urlCache:       make(map[string]cachedIconEntry),
 		negCache:       make(map[string]time.Time),
 	}
 
@@ -149,87 +152,38 @@ func cacheKeyForURL(raw string) string {
 	return hex.EncodeToString(sum[:])[:24]
 }
 
-func cacheKeyExact(raw string) string {
-	sum := sha256.Sum256([]byte(strings.TrimSpace(raw)))
-	return hex.EncodeToString(sum[:])[:24]
-}
-
-func (f *FaviconService) findCachedFile(key string) (string, string, bool) {
-	if f.cacheDir == "" {
-		return "", "", false
-	}
-	exts := []string{"ico", "png", "svg", "jpg", "jpeg", "gif", "webp"}
-	for _, ext := range exts {
-		name := key + "." + ext
-		full := filepath.Join(f.cacheDir, name)
-		info, err := os.Stat(full)
-		if err == nil && !info.IsDir() && info.Size() > 0 && time.Since(info.ModTime()) < faviconCacheTTL {
-			return name, mimeByExt(ext), true
-		}
-	}
-	return "", "", false
-}
-
-func (f *FaviconService) removeCachedVariants(key string) {
-	if f.cacheDir == "" {
-		return
-	}
-	for _, ext := range []string{"ico", "png", "svg", "jpg", "jpeg", "gif", "webp"} {
-		_ = os.Remove(filepath.Join(f.cacheDir, key+"."+ext))
-	}
-}
-
-func (f *FaviconService) writeCachedFile(key, ext string, data []byte) (string, error) {
-	if f.cacheDir == "" {
-		return "", nil
-	}
-	if err := os.MkdirAll(f.cacheDir, 0o755); err != nil {
-		return "", err
-	}
-	f.removeCachedVariants(key)
-	name := key + "." + ext
-	full := filepath.Join(f.cacheDir, name)
-	tmp := full + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, full); err != nil {
-		return "", err
-	}
-	return name, nil
-}
-
-// FetchForURL 获取目标站点主域的真实 favicon，支持三级回退与本地缓存。
-func (f *FaviconService) FetchForURL(siteURL string, force bool) (cacheFile string, contentType string, sourceURL string, err error) {
+// ResolveRemoteIconURL 探测目标站真实可用的远程图标 URL（不下载写入本地磁盘）。
+func (f *FaviconService) ResolveRemoteIconURL(siteURL string, force bool) (remoteURL string, contentType string, err error) {
 	u, err := f.validateTargetURL(siteURL)
 	if err != nil {
-		return "", "", "", err
+		return "", "", err
 	}
 	key := cacheKeyForURL(siteURL)
 
-	if !force {
-		if name, ct, ok := f.findCachedFile(key); ok {
-			return name, ct, "cache", nil
-		}
-	}
-
-	// 同 key 并发合并
 	f.mu.Lock()
 	if !force {
+		if entry, ok := f.urlCache[key]; ok && time.Now().Before(entry.ExpiresAt) && entry.RemoteURL != "" {
+			f.mu.Unlock()
+			return entry.RemoteURL, entry.ContentType, nil
+		}
 		if until, ok := f.negCache[key]; ok && time.Now().Before(until) {
 			f.mu.Unlock()
-			return "", "", "", errors.New("近期抓取失败（负缓存命中）")
+			return "", "", errors.New("近期探测未发现有效图标")
 		}
 	} else {
 		delete(f.negCache, key)
+		delete(f.urlCache, key)
 	}
 	if ch, busy := f.inFlight[key]; busy {
 		f.mu.Unlock()
 		<-ch
-		if name, ct, ok := f.findCachedFile(key); ok {
-			return name, ct, "cache", nil
+		f.mu.Lock()
+		entry, ok := f.urlCache[key]
+		f.mu.Unlock()
+		if ok && entry.RemoteURL != "" {
+			return entry.RemoteURL, entry.ContentType, nil
 		}
-		return "", "", "", errors.New("并发抓取未获取到有效图标")
+		return "", "", errors.New("并发探测未发现有效图标")
 	}
 	ch := make(chan struct{})
 	f.inFlight[key] = ch
@@ -244,76 +198,57 @@ func (f *FaviconService) FetchForURL(siteURL string, force bool) (cacheFile stri
 
 	// 1. 一级探测: scheme://host/favicon.ico
 	rootIconURL := fmt.Sprintf("%s://%s/favicon.ico", u.Scheme, u.Host)
-	if data, ext, ct, ok := f.downloadValidImage(rootIconURL); ok {
-		name, werr := f.writeCachedFile(key, ext, data)
-		if werr != nil {
-			return "", "", "", werr
-		}
-		return name, ct, rootIconURL, nil
+	if finalURL, ct, ok := f.probeValidImage(rootIconURL); ok {
+		f.storeMemCache(key, finalURL, ct)
+		return finalURL, ct, nil
 	}
 
-	// 2. 二级探测: 解析目标页面 HTML 中的 <link rel="...icon...">；若是 RSS/API 子路径无结果则回退探测主域首页
+	// 2. 二级探测: 解析目标页面 HTML 中的 <link rel="...icon...">；RSS/API 子路径无结果则回退探测主域首页
 	candidates := f.discoverHTMLIcons(u.String())
-	if len(candidates) == 0 && (u.Path != "" && u.Path != "/" || u.RawQuery != "") {
+	if len(candidates) == 0 && ((u.Path != "" && u.Path != "/") || u.RawQuery != "") {
 		rootPageURL := fmt.Sprintf("%s://%s/", u.Scheme, u.Host)
 		candidates = f.discoverHTMLIcons(rootPageURL)
 	}
 	for _, cand := range candidates {
-		if data, ext, ct, ok := f.downloadValidImage(cand); ok {
-			name, werr := f.writeCachedFile(key, ext, data)
-			if werr != nil {
-				return "", "", "", werr
-			}
-			return name, ct, cand, nil
+		if finalURL, ct, ok := f.probeValidImage(cand); ok {
+			f.storeMemCache(key, finalURL, ct)
+			return finalURL, ct, nil
 		}
 	}
 
 	f.mu.Lock()
 	f.negCache[key] = time.Now().Add(negCacheTTL)
 	f.mu.Unlock()
-	return "", "", "", errors.New("未能从目标平台获取到有效图标")
+	return "", "", errors.New("未能从目标平台获取到有效图标")
 }
 
-// FetchDirectIcon 抓取指定的图标直链并缓存到本地。
-func (f *FaviconService) FetchDirectIcon(iconURL string) (cacheFile string, contentType string, err error) {
-	if _, err := f.validateTargetURL(iconURL); err != nil {
-		return "", "", err
+func (f *FaviconService) storeMemCache(key, remoteURL, contentType string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.urlCache[key] = cachedIconEntry{
+		RemoteURL:   remoteURL,
+		ContentType: contentType,
+		ExpiresAt:   time.Now().Add(faviconMemTTL),
 	}
-	key := cacheKeyExact(iconURL)
-	if name, ct, ok := f.findCachedFile(key); ok {
-		return name, ct, nil
-	}
-	data, ext, ct, ok := f.downloadValidImage(iconURL)
-	if !ok {
-		return "", "", errors.New("指定图标地址未返回有效图像")
-	}
-	name, err := f.writeCachedFile(key, ext, data)
+	delete(f.negCache, key)
+}
+
+// FetchForURL 兼容调用签名：直接返回探测到的对方真实远程 ICO URL，不写本地文件。
+func (f *FaviconService) FetchForURL(siteURL string, force bool) (remoteIconURL string, contentType string, sourceURL string, err error) {
+	u, ct, err := f.ResolveRemoteIconURL(siteURL, force)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return name, ct, nil
+	return u, ct, u, nil
 }
 
-func (f *FaviconService) ReadCachedFile(fileName string) ([]byte, string, bool) {
-	if f.cacheDir == "" || !reCacheFileName.MatchString(fileName) {
-		return nil, "", false
-	}
-	full := filepath.Join(f.cacheDir, fileName)
-	data, err := os.ReadFile(full)
-	if err != nil || len(data) == 0 {
-		return nil, "", false
-	}
-	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(fileName)), ".")
-	return data, mimeByExt(ext), true
-}
-
-func (f *FaviconService) doBrowserGet(targetURL string, accept string, limit int64) ([]byte, string, int, error) {
+func (f *FaviconService) doBrowserGet(targetURL string, accept string, limit int64) ([]byte, string, string, int, error) {
 	if _, err := f.validateTargetURL(targetURL); err != nil {
-		return nil, "", 0, err
+		return nil, "", "", 0, err
 	}
 	req, err := http.NewRequest(http.MethodGet, targetURL, nil)
 	if err != nil {
-		return nil, "", 0, err
+		return nil, "", "", 0, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", accept)
@@ -321,36 +256,43 @@ func (f *FaviconService) doBrowserGet(targetURL string, accept string, limit int
 
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return nil, "", 0, err
+		return nil, "", "", 0, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
-		return nil, "", resp.StatusCode, err
+		return nil, "", "", resp.StatusCode, err
 	}
-	return body, resp.Header.Get("Content-Type"), resp.StatusCode, nil
+	finalURL := targetURL
+	if resp.Request != nil && resp.Request.URL != nil && isSafeHTTPURL(resp.Request.URL.String()) {
+		finalURL = resp.Request.URL.String()
+	}
+	return body, resp.Header.Get("Content-Type"), finalURL, resp.StatusCode, nil
 }
 
-func (f *FaviconService) downloadValidImage(iconURL string) ([]byte, string, string, bool) {
-	body, ct, status, err := f.doBrowserGet(iconURL, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", maxFaviconBytes)
+func (f *FaviconService) probeValidImage(iconURL string) (finalURL string, mime string, ok bool) {
+	body, ct, resolvedURL, status, err := f.doBrowserGet(iconURL, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", maxFaviconBytes)
 	if err != nil || status < 200 || status >= 300 || len(body) == 0 {
-		return nil, "", "", false
+		return "", "", false
 	}
-	ext, mime, ok := detectImageFormat(body, ct)
-	if !ok {
-		return nil, "", "", false
+	_, detectedMime, valid := detectImageFormat(body, ct)
+	if !valid {
+		return "", "", false
 	}
-	return body, ext, mime, true
+	return resolvedURL, detectedMime, true
 }
 
 func (f *FaviconService) discoverHTMLIcons(pageURL string) []string {
-	body, _, status, err := f.doBrowserGet(pageURL, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8", maxHTMLScanSize)
+	body, _, resolvedPage, status, err := f.doBrowserGet(pageURL, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8", maxHTMLScanSize)
 	if err != nil || status < 200 || status >= 400 || len(body) == 0 {
 		return nil
 	}
-	base, err := url.Parse(pageURL)
+	base, err := url.Parse(resolvedPage)
 	if err != nil {
-		return nil
+		base, err = url.Parse(pageURL)
+		if err != nil {
+			return nil
+		}
 	}
 	links := reLinkTag.FindAllString(string(body), 40)
 	var out []string
@@ -428,25 +370,6 @@ func detectImageFormat(data []byte, headerCT string) (ext string, mime string, o
 	return "", "", false
 }
 
-func mimeByExt(ext string) string {
-	switch ext {
-	case "ico":
-		return "image/x-icon"
-	case "png":
-		return "image/png"
-	case "jpg", "jpeg":
-		return "image/jpeg"
-	case "gif":
-		return "image/gif"
-	case "webp":
-		return "image/webp"
-	case "svg":
-		return "image/svg+xml"
-	default:
-		return "application/octet-stream"
-	}
-}
-
 func minInt(a, b int) int {
 	if a < b {
 		return a
@@ -454,14 +377,35 @@ func minInt(a, b int) int {
 	return b
 }
 
+func firstShortLabel(text, fallback string) string {
+	s := strings.TrimSpace(text)
+	if s == "" {
+		return fallback
+	}
+	runes := []rune(s)
+	if len(runes) > 2 {
+		return string(runes[:1])
+	}
+	return string(runes)
+}
+
+func textIconPath(text, bgHex string) string {
+	lbl := firstShortLabel(text, "站")
+	bg := strings.TrimSpace(bgHex)
+	if !isSafeHexColor(bg) {
+		bg = "#20c4ab"
+	}
+	q := url.Values{}
+	q.Set("t", lbl)
+	q.Set("bg", bg)
+	return "/icon-text?" + q.Encode()
+}
+
 func renderFallbackFaviconSVG(text, bgHex string) []byte {
 	if !isSafeHexColor(bgHex) {
 		bgHex = "#20c4ab"
 	}
-	label := strings.TrimSpace(text)
-	if label == "" {
-		label = "站"
-	}
+	label := firstShortLabel(text, "站")
 	fontSize := 30
 	if len([]rune(label)) >= 2 {
 		fontSize = 23
@@ -486,6 +430,12 @@ func writeImageResponse(w http.ResponseWriter, data []byte, contentType string) 
 	_, _ = w.Write(data)
 }
 
+func (a *App) handleTextIcon(w http.ResponseWriter, r *http.Request) {
+	label := strings.TrimSpace(r.URL.Query().Get("t"))
+	bg := strings.TrimSpace(r.URL.Query().Get("bg"))
+	writeImageResponse(w, renderFallbackFaviconSVG(label, bg), "image/svg+xml; charset=utf-8")
+}
+
 func (a *App) handleSiteFavicon(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.Atoi(idStr)
@@ -499,45 +449,28 @@ func (a *App) handleSiteFavicon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. 若配置了本地缓存路径 /favicon-cache/<file>
-	if strings.HasPrefix(site.IconURL, "/favicon-cache/") {
-		fname := strings.TrimPrefix(site.IconURL, "/favicon-cache/")
-		if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-			writeImageResponse(w, data, ct)
-			return
-		}
+	// 1. 已有对方远程 ICO 地址：直接 302 复用对方地址，不落盘
+	if isSafeHTTPURL(site.IconURL) {
+		http.Redirect(w, r, site.IconURL, http.StatusFound)
+		return
 	}
 
-	// 2. 若配置了外部自定义 IconURL
-	if site.IconURL != "" && isSafeHTTPURL(site.IconURL) {
-		if fname, _, err := a.favicon.FetchDirectIcon(site.IconURL); err == nil {
-			if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-				writeImageResponse(w, data, ct)
-				return
-			}
-		}
+	// 2. 在线探测目标站真实远程 ICO 地址（仅在内存中缓存 URL，避免每次访问重写整个站点库）
+	if remoteURL, _, err := a.favicon.ResolveRemoteIconURL(site.URL, false); err == nil && isSafeHTTPURL(remoteURL) {
+		http.Redirect(w, r, remoteURL, http.StatusFound)
+		return
 	}
 
-	// 3. 自动抓取目标站主域真实 ICO
-	if fname, _, _, err := a.favicon.FetchForURL(site.URL, false); err == nil {
-		if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-			writeImageResponse(w, data, ct)
-			return
-		}
+	// 3. 未抓到时直接返回彩色短字 SVG 图标
+	label := site.IconText
+	if strings.TrimSpace(label) == "" {
+		label = firstShortLabel(site.Name, "站")
 	}
-
-	// 4. 高清彩色 SVG 兜底
-	writeImageResponse(w, renderFallbackFaviconSVG(site.IconText, site.IconBg), "image/svg+xml; charset=utf-8")
+	writeImageResponse(w, renderFallbackFaviconSVG(label, site.IconBg), "image/svg+xml; charset=utf-8")
 }
 
 func (a *App) handleFaviconCache(w http.ResponseWriter, r *http.Request) {
-	fname := r.PathValue("file")
-	data, ct, ok := a.favicon.ReadCachedFile(fname)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	writeImageResponse(w, data, ct)
+	http.NotFound(w, r)
 }
 
 func (a *App) handleToolFavicon(w http.ResponseWriter, r *http.Request) {
@@ -547,82 +480,34 @@ func (a *App) handleToolFavicon(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if strings.HasPrefix(tool.IconURL, "/favicon-cache/") {
-		fname := strings.TrimPrefix(tool.IconURL, "/favicon-cache/")
-		if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-			writeImageResponse(w, data, ct)
-			return
-		}
-	}
-	if tool.IconURL != "" && isSafeHTTPURL(tool.IconURL) {
-		if fname, _, err := a.favicon.FetchDirectIcon(tool.IconURL); err == nil {
-			if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-				writeImageResponse(w, data, ct)
-				return
-			}
-		}
+	if isSafeHTTPURL(tool.IconURL) {
+		http.Redirect(w, r, tool.IconURL, http.StatusFound)
+		return
 	}
 	if isSafeHTTPURL(tool.URL) {
-		if fname, _, _, err := a.favicon.FetchForURL(tool.URL, false); err == nil {
-			if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-				writeImageResponse(w, data, ct)
-				return
-			}
-		}
-	}
-	runes := []rune(strings.TrimSpace(tool.Name))
-	label := "工"
-	if len(runes) > 0 {
-		label = string(runes[:1])
-	}
-	writeImageResponse(w, renderFallbackFaviconSVG(label, "#20c4ab"), "image/svg+xml; charset=utf-8")
-}
-
-func (a *App) serveIconByMeta(w http.ResponseWriter, iconURL, targetURL, fallbackName, fallbackBg string) {
-	if strings.HasPrefix(iconURL, "/favicon-cache/") {
-		fname := strings.TrimPrefix(iconURL, "/favicon-cache/")
-		if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-			writeImageResponse(w, data, ct)
+		if remoteURL, _, err := a.favicon.ResolveRemoteIconURL(tool.URL, false); err == nil && isSafeHTTPURL(remoteURL) {
+			http.Redirect(w, r, remoteURL, http.StatusFound)
 			return
 		}
 	}
-	if strings.HasPrefix(iconURL, "/favicon/") {
-		if sid, err := strconv.Atoi(strings.TrimPrefix(iconURL, "/favicon/")); err == nil && sid > 0 {
-			if site, ok := a.store.SiteByID(sid); ok {
-				if strings.HasPrefix(site.IconURL, "/favicon-cache/") {
-					if data, ct, ok2 := a.favicon.ReadCachedFile(strings.TrimPrefix(site.IconURL, "/favicon-cache/")); ok2 {
-						writeImageResponse(w, data, ct)
-						return
-					}
-				}
-				if targetURL == "" {
-					targetURL = site.URL
-				}
-			}
-		}
-	}
-	if iconURL != "" && isSafeHTTPURL(iconURL) {
-		if fname, _, err := a.favicon.FetchDirectIcon(iconURL); err == nil {
-			if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-				writeImageResponse(w, data, ct)
-				return
-			}
-		}
+	writeImageResponse(w, renderFallbackFaviconSVG(firstShortLabel(tool.Name, "工"), "#20c4ab"), "image/svg+xml; charset=utf-8")
+}
+
+func (a *App) serveRemoteIconOrFallback(w http.ResponseWriter, r *http.Request, iconURL, targetURL, fallbackName, fallbackBg string, onResolved func(string)) {
+	if isSafeHTTPURL(iconURL) {
+		http.Redirect(w, r, iconURL, http.StatusFound)
+		return
 	}
 	if targetURL != "" && isSafeHTTPURL(targetURL) {
-		if fname, _, _, err := a.favicon.FetchForURL(targetURL, false); err == nil {
-			if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
-				writeImageResponse(w, data, ct)
-				return
+		if remoteURL, _, err := a.favicon.ResolveRemoteIconURL(targetURL, false); err == nil && isSafeHTTPURL(remoteURL) {
+			if onResolved != nil {
+				go onResolved(remoteURL)
 			}
+			http.Redirect(w, r, remoteURL, http.StatusFound)
+			return
 		}
 	}
-	runes := []rune(strings.TrimSpace(fallbackName))
-	label := "源"
-	if len(runes) > 0 {
-		label = string(runes[:1])
-	}
-	writeImageResponse(w, renderFallbackFaviconSVG(label, fallbackBg), "image/svg+xml; charset=utf-8")
+	writeImageResponse(w, renderFallbackFaviconSVG(firstShortLabel(fallbackName, "源"), fallbackBg), "image/svg+xml; charset=utf-8")
 }
 
 func (a *App) handleChannelFavicon(w http.ResponseWriter, r *http.Request) {
@@ -637,22 +522,25 @@ func (a *App) handleChannelFavicon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetURL := ch.SourceURL
-	iconURL := ch.IconURL
-	if targetURL == "" || iconURL == "" {
-		if src, found := a.store.CrawlSourceByName(ch.Name); found {
-			if targetURL == "" {
-				targetURL = src.URL
-			}
-			if iconURL == "" {
-				iconURL = src.IconURL
-			}
+	iconURL := ""
+	if isSafeHTTPURL(ch.IconURL) {
+		iconURL = ch.IconURL
+	}
+	if src, found := a.store.CrawlSourceByName(ch.Name); found {
+		if targetURL == "" {
+			targetURL = src.URL
+		}
+		if iconURL == "" && isSafeHTTPURL(src.IconURL) {
+			iconURL = src.IconURL
 		}
 	}
 	bg := "#20c4ab"
 	if ch.Mode == "third_party" {
 		bg = "#087ee1"
 	}
-	a.serveIconByMeta(w, iconURL, targetURL, ch.Name, bg)
+	a.serveRemoteIconOrFallback(w, r, iconURL, targetURL, ch.Name, bg, func(u string) {
+		_ = a.store.UpdateResourceChannelIconURL(ch.ID, u)
+	})
 }
 
 func (a *App) handleCrawlerFavicon(w http.ResponseWriter, r *http.Request) {
@@ -666,10 +554,16 @@ func (a *App) handleCrawlerFavicon(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.serveIconByMeta(w, src.IconURL, src.URL, src.Name, "#0ea5e9")
+	iconURL := ""
+	if isSafeHTTPURL(src.IconURL) {
+		iconURL = src.IconURL
+	}
+	a.serveRemoteIconOrFallback(w, r, iconURL, src.URL, src.Name, "#0ea5e9", func(u string) {
+		_ = a.store.UpdateCrawlSourceIconURL(src.ID, u)
+	})
 }
 
-// WarmupCrawlSources 异步并发抓取全部资源采集源的真实 ICO 并持久化缓存路径。
+// WarmupCrawlSources 异步并发探测资源采集源的远程 ICO 地址并保存远程 URL（同步关联目录，不落本地文件）。
 func (a *App) WarmupCrawlSources() {
 	sources := a.store.CrawlSources()
 	go func() {
@@ -677,23 +571,26 @@ func (a *App) WarmupCrawlSources() {
 			if !isSafeHTTPURL(src.URL) {
 				continue
 			}
-			if fname, _, _, err := a.favicon.FetchForURL(src.URL, true); err == nil && fname != "" {
-				_ = a.store.UpdateCrawlSourceIconURL(src.ID, "/favicon-cache/"+fname)
+			if remoteURL, _, err := a.favicon.ResolveRemoteIconURL(src.URL, true); err == nil && isSafeHTTPURL(remoteURL) {
+				_ = a.store.UpdateCrawlSourceIconURL(src.ID, remoteURL)
 			}
 		}
 	}()
 }
 
-// WarmupSites 异步并发预抓取未缓存站点的平台 ICO，单次最多启动 6 个工作协程。
-func (f *FaviconService) WarmupSites(sites []Site) {
+// WarmupSites 异步并发探测未设置远程图标 URL 的站点并回写远程 ICO 地址（不落本地文件）。
+func (a *App) WarmupSites(sites []Site) {
 	go func() {
 		jobs := make(chan Site, len(sites))
 		for _, s := range sites {
-			if s.IconURL == "" && s.URL != "" {
+			if !isSafeHTTPURL(s.IconURL) && isSafeHTTPURL(s.URL) {
 				jobs <- s
 			}
 		}
 		close(jobs)
+
+		var mu sync.Mutex
+		resolved := make(map[int]string)
 
 		workers := 6
 		var wg sync.WaitGroup
@@ -702,10 +599,17 @@ func (f *FaviconService) WarmupSites(sites []Site) {
 			go func() {
 				defer wg.Done()
 				for s := range jobs {
-					_, _, _, _ = f.FetchForURL(s.URL, false)
+					if remoteURL, _, err := a.favicon.ResolveRemoteIconURL(s.URL, false); err == nil && isSafeHTTPURL(remoteURL) {
+						mu.Lock()
+						resolved[s.ID] = remoteURL
+						mu.Unlock()
+					}
 				}
 			}()
 		}
 		wg.Wait()
+		if len(resolved) > 0 {
+			_ = a.store.UpdateSiteIconURLsBatch(resolved)
+		}
 	}()
 }

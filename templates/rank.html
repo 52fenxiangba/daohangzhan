@@ -30,7 +30,7 @@
         {{end}}
       </div>
       <a href="{{siteDetailURL $s}}" class="rank-weblogo">
-        <span class="cat-logo-ico-wrap"><img src="/favicon/{{$s.ID}}" alt="{{$s.Name}}" loading="lazy"></span>
+        <span class="cat-logo-ico-wrap"><img src="{{siteIconURL $s}}" alt="{{$s.Name}}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon $s}}';"></span>
         <div class="cat-logo-text">
           <strong>{{$s.Name}}</strong>
           <small>{{hostOf $s.URL}}</small>

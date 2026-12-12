@@ -51,13 +51,13 @@ location / {
 
 const deployDoc = `# 技术导航站 · 宝塔 Linux 面板部署指南
 
-本压缩包为纯静态编译的单文件 Go 程序（零系统依赖），已内置全部前端模板、CSS/JS、27 张在线工具图标与种子数据，并打包了当前本地 data/ 目录（含站点数据库与本地图标/媒体缓存）。
+本压缩包为纯静态编译的单文件 Go 程序（零系统依赖），已内置全部前端模板、CSS/JS、在线工具与种子数据，并打包了当前本地 data/ 目录（含站点数据库与媒体缓存）。
 
 ## 包内文件清单
 - daohangzhan：Linux 静态可执行主程序（权限 0755）
 - start.sh：通用启动脚本（支持 HOST / PORT 环境变量，默认监听 127.0.0.1:8080）
 - nginx-bt.conf：宝塔 Nginx 反向代理配置参考
-- data/：站点数据库 store.json 与本地图标/媒体缓存目录
+- data/：站点数据库 store.json 与媒体缓存目录
 
 ---
 
@@ -250,6 +250,9 @@ func collectSharedEntries(rootDir string) ([]archiveEntry, error) {
 	err := filepath.WalkDir(dataRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.IsDir() && path == filepath.Join(dataRoot, "favicons") {
+			return filepath.SkipDir
 		}
 		if d.IsDir() || strings.HasSuffix(strings.ToLower(d.Name()), ".tmp") {
 			return nil

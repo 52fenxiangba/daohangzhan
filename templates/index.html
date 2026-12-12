@@ -47,11 +47,11 @@
       <a href="{{.URL}}" {{if ne .URL "/"}}target="_blank" rel="noopener noreferrer"{{end}} class="spot-item">
         <span class="spot-ico">
           {{if .IconURL}}
-          <img src="{{.IconURL}}" alt="{{.Name}}" width="18" height="18" loading="lazy">
+          <img src="{{.IconURL}}" alt="{{.Name}}" width="18" height="18" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{textIconURL .Name .IconBg}}';">
           {{else if .SiteID}}
-          <img src="/favicon/{{.SiteID}}" alt="{{.Name}}" width="18" height="18" loading="lazy">
+          <img src="/favicon/{{.SiteID}}" alt="{{.Name}}" width="18" height="18" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{textIconURL .Name .IconBg}}';">
           {{else}}
-          <span class="spot-ico-txt">{{.Name}}</span>
+          <img src="{{textIconURL .Name .IconBg}}" alt="{{.Name}}" width="18" height="18">
           {{end}}
         </span>
         <div class="spot-meta">
@@ -86,33 +86,34 @@
     {{end}}
   </section>
 
-  <!-- 置顶推荐区（10 站） -->
+  {{if .TopSites}}
   <section class="panel-box indexWebList">
     <ul class="site-grid">
       {{range $i, $s := .TopSites}}
       <li class="site-card">
-        <a href="{{siteGoURL $s}}" target="_blank" rel="noopener noreferrer">
+        <a href="{{siteDetailURL $s}}" target="_blank" rel="noopener noreferrer">
           <div class="site-head">
-            <img class="site-favicon-img" src="/favicon/{{$s.ID}}" alt="{{$s.Name}}" width="20" height="20" loading="lazy">
+            <img class="site-favicon-img" src="{{siteIconURL $s}}" alt="{{$s.Name}}" width="20" height="20" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon $s}}';">
             <span class="site-name">{{$s.Name}}</span>
             {{if ge $s.BaiduWeight 6}}<em class="br-badge">BR{{$s.BaiduWeight}}</em>{{end}}
           </div>
           <p class="a_content Line2">{{$s.Desc}}</p>
         </a>
       </li>
-      {{if eq $i 4}}<li class="grid-divider" aria-hidden="true"></li>{{end}}
+      {{if and (eq $i 4) (gt (len $.TopSites) 5)}}<li class="grid-divider" aria-hidden="true"></li>{{end}}
       {{end}}
     </ul>
   </section>
 
-  <!-- 精选常用推荐区（15 站） -->
+  {{end}}
+  {{if .FeaturedSites}}
   <section class="panel-box indexWebList moneyList">
     <ul class="site-grid">
       {{range .FeaturedSites}}
       <li class="site-card featured-card">
-        <a href="{{siteGoURL .}}">
+        <a href="{{siteDetailURL .}}">
           <div class="site-head">
-            <img class="site-favicon-img" src="/favicon/{{.ID}}" alt="{{.Name}}" width="20" height="20" loading="lazy">
+            <img class="site-favicon-img" src="{{siteIconURL .}}" alt="{{.Name}}" width="20" height="20" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .}}';">
             <span class="site-name">{{.Name}}</span>
             {{if ge .BaiduWeight 6}}<em class="br-badge">BR{{.BaiduWeight}}</em>{{end}}
           </div>
@@ -123,7 +124,7 @@
     </ul>
   </section>
 
-  <!-- 热门名录速达（7 列高密度，吸收 daohangtx 布局）-->
+  {{end}}
   {{if .QuickSites}}
   <section class="panel-box quick-wall">
     <div class="box-title-row">
@@ -133,8 +134,8 @@
     <ul class="quick-grid">
       {{range .QuickSites}}
       <li class="quick-item">
-        <a href="{{siteGoURL .}}" target="_blank" rel="noopener noreferrer" title="{{.Desc}}">
-          <img class="site-favicon-img" src="/favicon/{{.ID}}" alt="{{.Name}}" width="20" height="20" loading="lazy">
+        <a href="{{siteDetailURL .}}" target="_blank" rel="noopener noreferrer" title="{{.Desc}}">
+          <img class="site-favicon-img" src="{{siteIconURL .}}" alt="{{.Name}}" width="20" height="20" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .}}';">
           <span>{{.Name}}</span>
         </a>
       </li>
@@ -193,7 +194,7 @@
         <div class="mini-tools-grid">
           {{range .HomeTools}}
           <a href="{{.URL}}" target="_blank" rel="noopener noreferrer" class="mini-tool-item" title="{{.Desc}}">
-            <span class="mini-tool-icon"><img src="{{if .IconURL}}{{.IconURL}}{{else}}/tool-favicon/{{.ID}}{{end}}" alt="{{.Name}}" width="55" height="55" loading="lazy"></span>
+            <span class="mini-tool-icon"><img src="{{if .IconURL}}{{.IconURL}}{{else}}/tool-favicon/{{.ID}}{{end}}" alt="{{.Name}}" width="55" height="55" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{textIconURL .Name "#20c4ab"}}';"></span>
             <span class="mini-tool-name">{{.ShortName}}</span>
           </a>
           {{end}}
@@ -248,7 +249,7 @@
             <div class="cat-sites">
               {{range .Sites}}
               <a href="{{siteDetailURL .}}" class="cat-site-link {{if eq .Highlight "red"}}hl-red{{else if eq .Highlight "pink"}}hl-pink{{end}}">
-                {{if .ShowIconInCat}}<img class="mini-fav-img" src="/favicon/{{.ID}}" alt="{{.Name}}" width="18" height="18" loading="lazy">{{end}}
+                {{if .ShowIconInCat}}<img class="mini-fav-img" src="{{siteIconURL .}}" alt="{{.Name}}" width="18" height="18" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .}}';">{{end}}
                 <span>{{.Name}}</span>
               </a>
               {{end}}

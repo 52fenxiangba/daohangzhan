@@ -16,7 +16,7 @@
       </a>
       {{range .DynamicSources}}
       <a href="/html/update.html?tab=all&src={{.Name}}" class="u-nav-item {{if eq $.SourceFilter .Name}}hover{{end}}">
-        <span class="u-nav-ico"><img src="{{.IconURL}}" alt="{{.Name}}" class="u-nav-ico-img" loading="lazy"></span>
+        <span class="u-nav-ico"><img src="{{.IconURL}}" alt="{{.Name}}" class="u-nav-ico-img" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{textIconURL .Name .IconBg}}';"></span>
         <span>{{.Name}}</span>
       </a>
       {{end}}

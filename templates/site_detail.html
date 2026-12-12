@@ -3,7 +3,7 @@
   <section class="panel-box detail-hero-box">
     <div class="detail-left">
       <div class="detail-thumb" style="--accent: {{.Site.IconBg}};">
-        <span class="detail-ico-box"><img src="/favicon/{{.Site.ID}}" alt="{{.Site.Name}}"></span>
+        <span class="detail-ico-box"><img src="{{siteIconURL .Site}}" alt="{{.Site.Name}}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .Site}}';"></span>
         <div class="thumb-name">{{.Site.Name}}</div>
         <div class="thumb-url">{{.Site.URL}}</div>
       </div>
@@ -92,7 +92,7 @@
         <li class="site-card featured-card">
           <a href="{{siteDetailURL .}}">
             <div class="site-head">
-              <img class="site-favicon-img" src="/favicon/{{.ID}}" alt="{{.Name}}" width="20" height="20" loading="lazy">
+              <img class="site-favicon-img" src="{{siteIconURL .}}" alt="{{.Name}}" width="20" height="20" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .}}';">
               <span class="site-name">{{.Name}}</span>
             </div>
             <p class="a_content Line2">{{.Desc}}</p>

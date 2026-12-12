@@ -4,7 +4,7 @@
     {{range .Tools}}
     <li>
       <a href="{{.URL}}" class="tool-card-link" target="_blank" rel="noopener noreferrer">
-        <img src="{{if .IconURL}}{{.IconURL}}{{else}}/tool-favicon/{{.ID}}{{end}}" alt="{{.Name}}" class="tool-card-img" width="70" height="70" loading="lazy">
+        <img src="{{if .IconURL}}{{.IconURL}}{{else}}/tool-favicon/{{.ID}}{{end}}" alt="{{.Name}}" class="tool-card-img" width="70" height="70" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{textIconURL .Name "#20c4ab"}}';">
         <div class="tool-card-info">
           <h3>{{.Name}}</h3>
           <p class="in">{{.Desc}}</p>
