@@ -174,11 +174,7 @@
         <ul class="update-list">
           {{range .UpdateNews}}
           <li>
-            {{if .ExternalURL}}
-            <a href="/article-go/{{.ID}}" target="_blank" rel="noopener noreferrer" class="update-link">
-            {{else}}
             <a href="/html/update/{{.Kind}}/{{.ID}}.html" class="update-link">
-            {{end}}
               <span class="update-badge">[{{.Badge}}]</span>
               <span class="update-title">{{.Title}}</span>
               <span class="update-date {{if .IsNew}}is-new{{end}}">{{.Date}}</span>
@@ -271,11 +267,7 @@
         </div>
         <div class="fun-grid">
           {{range .FunArticles}}
-          {{if .ExternalURL}}
-          <a href="/article-go/{{.ID}}" target="_blank" rel="noopener noreferrer" class="fun-card">
-          {{else}}
           <a href="/html/update/{{.Kind}}/{{.ID}}.html" class="fun-card">
-          {{end}}
             <div class="fun-cover {{.CoverClass}}">
               <span class="fun-cover-tag">{{.CoverLabel}}</span>
             </div>

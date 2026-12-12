@@ -115,6 +115,7 @@ type AdminPageData struct {
 	FilterSec     string
 	Query         string
 	Page          int
+	PageOffset    int
 	TotalPages    int
 	TotalFiltered int
 
@@ -146,12 +147,18 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/sites", a.handleAdminSites)
 	mux.HandleFunc("POST /admin/sites/save", a.handleAdminSitesSave)
 	mux.HandleFunc("POST /admin/sites/delete", a.handleAdminSitesDelete)
+	mux.HandleFunc("POST /admin/sites/sort", a.handleAdminSitesSort)
+	mux.HandleFunc("POST /admin/sites/move", a.handleAdminSitesMove)
+	mux.HandleFunc("POST /admin/sites/reset-sort", a.handleAdminSitesResetSort)
+	mux.HandleFunc("POST /admin/api/sites/reorder", a.handleAdminSitesReorderAPI)
 	mux.HandleFunc("POST /admin/sites/refresh-icon", a.handleAdminSitesRefreshIcon)
 	mux.HandleFunc("POST /admin/sites/warmup-icons", a.handleAdminSitesWarmupIcons)
 	mux.HandleFunc("POST /admin/api/fetch-favicon", a.handleAdminFetchFavicon)
 
 	mux.HandleFunc("GET /admin/categories", a.handleAdminCategories)
 	mux.HandleFunc("POST /admin/categories/save", a.handleAdminCategoriesSave)
+	mux.HandleFunc("POST /admin/categories/move", a.handleAdminCategoriesMove)
+	mux.HandleFunc("POST /admin/api/categories/reorder", a.handleAdminCategoriesReorderAPI)
 	mux.HandleFunc("POST /admin/categories/delete", a.handleAdminCategoriesDelete)
 
 	mux.HandleFunc("GET /admin/submissions", a.handleAdminSubmissions)
@@ -265,7 +272,11 @@ func (a *App) adminRedirect(w http.ResponseWriter, r *http.Request, target strin
 		q.Set("err", errMsg)
 	}
 	if enc := q.Encode(); enc != "" {
-		target += "?" + enc
+		if strings.Contains(target, "?") {
+			target += "&" + enc
+		} else {
+			target += "?" + enc
+		}
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
@@ -427,6 +438,7 @@ func (a *App) handleAdminSites(w http.ResponseWriter, r *http.Request) {
 	data.FilterSec = sec
 	data.Query = q
 	data.Page = page
+	data.PageOffset = start
 	data.TotalPages = totalPages
 	data.TotalFiltered = totalFiltered
 	if editID, err := strconv.Atoi(r.URL.Query().Get("edit")); err == nil && editID > 0 {
@@ -455,6 +467,7 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 	todayClicks, _ := strconv.Atoi(r.FormValue("today_clicks"))
 	monthClicks, _ := strconv.Atoi(r.FormValue("month_clicks"))
 	totalClicks, _ := strconv.Atoi(r.FormValue("total_clicks"))
+	sortOrder, _ := strconv.Atoi(r.FormValue("sort_order"))
 	applyClicks := r.FormValue("clicks_set") == "1"
 
 	site := Site{
@@ -479,6 +492,7 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 		BaiduWeight:   bw,
 		SogouWeight:   sw,
 		GoogleWeight:  gw,
+		SortOrder:     sortOrder,
 	}
 	saved, err := a.store.SaveSite(site, applyClicks)
 	if err != nil {
@@ -499,6 +513,124 @@ func (a *App) handleAdminSitesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.adminRedirect(w, r, "/admin/sites", "站点已删除", "")
+}
+
+func adminSitesReturnPath(r *http.Request) string {
+	q := url.Values{}
+	if c, err := strconv.Atoi(strings.TrimSpace(r.FormValue("ret_cat"))); err == nil && c > 0 {
+		q.Set("cat", strconv.Itoa(c))
+	}
+	if sec := strings.TrimSpace(r.FormValue("ret_section")); sec != "" {
+		q.Set("section", sec)
+	}
+	if kw := strings.TrimSpace(r.FormValue("ret_q")); kw != "" {
+		q.Set("q", kw)
+	}
+	if p, err := strconv.Atoi(strings.TrimSpace(r.FormValue("ret_page"))); err == nil && p > 1 {
+		q.Set("page", strconv.Itoa(p))
+	}
+	if enc := q.Encode(); enc != "" {
+		return "/admin/sites?" + enc
+	}
+	return "/admin/sites"
+}
+
+func parseIDCSV(raw string) []int {
+	parts := strings.Split(raw, ",")
+	out := make([]int, 0, len(parts))
+	for _, p := range parts {
+		if id, err := strconv.Atoi(strings.TrimSpace(p)); err == nil && id > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (a *App) handleAdminSitesSort(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
+	order, _ := strconv.Atoi(r.FormValue("sort_order"))
+	ret := adminSitesReturnPath(r)
+	if err := a.store.SetSiteSortOrder(id, order); err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	msg := "已恢复按点击热度自动排序"
+	if order > 0 {
+		msg = fmt.Sprintf("已锁定手动排序位 #%d 并同步前台", order)
+	}
+	a.adminRedirect(w, r, ret, msg, "")
+}
+
+func (a *App) handleAdminSitesMove(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
+	dir := strings.TrimSpace(r.FormValue("dir"))
+	catID, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("ret_cat")))
+	sec := strings.TrimSpace(r.FormValue("ret_section"))
+	kw := strings.TrimSpace(r.FormValue("ret_q"))
+	ret := adminSitesReturnPath(r)
+	if err := a.store.MoveSiteInCategory(id, dir, catID, sec, kw); err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	msg := "站点排序位置已更新"
+	switch dir {
+	case "pin":
+		msg = "已将该站点置顶至当前分类第 1 位"
+	case "reset":
+		msg = "已取消手动排序位，恢复按点击热度自动排序"
+	}
+	a.adminRedirect(w, r, ret, msg, "")
+}
+
+func (a *App) handleAdminSitesResetSort(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	catID, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("cat")))
+	ret := adminSitesReturnPath(r)
+	n, err := a.store.ResetCategorySiteSort(catID)
+	if err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, ret, fmt.Sprintf("已清空 %d 个站点的手动位置，当前已全部按点击热度排序", n), "")
+}
+
+func (a *App) handleAdminSitesReorderAPI(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	ids := parseIDCSV(r.FormValue("ids"))
+	offset, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("offset")))
+	if offset < 0 {
+		offset = 0
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if len(ids) == 0 {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "缺少有效的站点 ID 序列"})
+		return
+	}
+	if err := a.store.ReorderSites(ids, offset); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	orders := make(map[string]int, len(ids))
+	for i, id := range ids {
+		orders[strconv.Itoa(id)] = offset + i + 1
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "orders": orders})
 }
 
 func (a *App) handleAdminSitesRefreshIcon(w http.ResponseWriter, r *http.Request) {
@@ -588,6 +720,40 @@ func (a *App) handleAdminCategoriesSave(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	a.adminRedirect(w, r, "/admin/categories", "新增分类「"+cat.Name+"」成功", "")
+}
+
+func (a *App) handleAdminCategoriesMove(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
+	dir := strings.TrimSpace(r.FormValue("dir"))
+	if err := a.store.MoveCategory(id, dir); err != nil {
+		a.adminRedirect(w, r, "/admin/categories", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/categories", "分类排序位置已更新并同步前后台", "")
+}
+
+func (a *App) handleAdminCategoriesReorderAPI(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	ids := parseIDCSV(r.FormValue("ids"))
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if len(ids) == 0 {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "缺少有效的分类 ID 序列"})
+		return
+	}
+	if err := a.store.ReorderCategories(ids); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 }
 
 func (a *App) handleAdminCategoriesDelete(w http.ResponseWriter, r *http.Request) {

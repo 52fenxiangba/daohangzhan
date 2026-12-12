@@ -650,6 +650,80 @@ a {
   resize: vertical;
 }
 
+.adm-sort-cell {
+  min-width: 170px;
+}
+
+.adm-sort-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.adm-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-weight: 700;
+  letter-spacing: -1px;
+  cursor: grab;
+  user-select: none;
+}
+
+.adm-drag-handle:active {
+  cursor: grabbing;
+}
+
+.adm-sort-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.adm-sort-badge.is-manual {
+  background: #e6fbf7;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.adm-sort-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.adm-sort-input {
+  width: 54px;
+  height: 25px;
+  padding: 0 6px;
+  border: 1px solid var(--adm-border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.adm-sort-notice {
+  font-weight: 600;
+}
+
+tr.is-dragging {
+  opacity: 0.45;
+  background: #f0fdfa;
+}
+
+tr.is-drag-over td {
+  border-top: 2px solid var(--adm-brand);
+}
+
 @media screen and (max-width: 1100px) {
   .adm-kpi-grid { grid-template-columns: repeat(3, 1fr); }
   .adm-grid-2 { grid-template-columns: 1fr; }

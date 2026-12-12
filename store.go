@@ -50,6 +50,7 @@ type Site struct {
 	GoogleWeight  int    `json:"google_weight"`
 	Trend         []int  `json:"trend"`
 	TrendDate     string `json:"trend_date,omitempty"`
+	SortOrder     int    `json:"sort_order,omitempty"` // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
 }
 
 // SoftwareItem 表示首页「实用软件」展示项（支持站内软件与第三方软件目录）。
@@ -1034,14 +1035,50 @@ func (s *Store) DeleteCategory(id int) error {
 	return s.saveLocked()
 }
 
+func compareManualOrder(a, b Site) (decided bool, less bool) {
+	if (a.SortOrder > 0) != (b.SortOrder > 0) {
+		return true, a.SortOrder > 0
+	}
+	if a.SortOrder > 0 && b.SortOrder > 0 && a.SortOrder != b.SortOrder {
+		return true, a.SortOrder < b.SortOrder
+	}
+	return false, false
+}
+
 func sortSitesByAuthority(list []Site) {
 	sort.SliceStable(list, func(i, j int) bool {
+		if ok, less := compareManualOrder(list[i], list[j]); ok {
+			return less
+		}
 		si := siteAuthorityScore(list[i])
 		sj := siteAuthorityScore(list[j])
 		if si != sj {
 			return si > sj
 		}
 		return list[i].TotalClicks > list[j].TotalClicks
+	})
+}
+
+func sortSitesByRankAndClicks(list []Site) {
+	sort.SliceStable(list, func(i, j int) bool {
+		if ok, less := compareManualOrder(list[i], list[j]); ok {
+			return less
+		}
+		if list[i].TotalClicks != list[j].TotalClicks {
+			return list[i].TotalClicks > list[j].TotalClicks
+		}
+		if list[i].MonthClicks != list[j].MonthClicks {
+			return list[i].MonthClicks > list[j].MonthClicks
+		}
+		if list[i].TodayClicks != list[j].TodayClicks {
+			return list[i].TodayClicks > list[j].TodayClicks
+		}
+		si := siteAuthorityScore(list[i])
+		sj := siteAuthorityScore(list[j])
+		if si != sj {
+			return si > sj
+		}
+		return list[i].ID < list[j].ID
 	})
 }
 
@@ -1075,7 +1112,7 @@ func (s *Store) SitesByCategory(catID int, query string) []Site {
 		}
 		out = append(out, item)
 	}
-	sortSitesByAuthority(out)
+	sortSitesByRankAndClicks(out)
 	return out
 }
 
@@ -1088,7 +1125,7 @@ func (s *Store) CategoryPreviewSites(catID int, limit int) []Site {
 			out = append(out, item)
 		}
 	}
-	sortSitesByAuthority(out)
+	sortSitesByRankAndClicks(out)
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}
@@ -1173,6 +1210,9 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 	if site.SubTitle == "" {
 		site.SubTitle = site.Name + " - 精选优质站点与实用技术资源入口"
 	}
+	if site.SortOrder < 0 {
+		site.SortOrder = 0
+	}
 
 	overrideClicks := len(applyClicks) > 0 && applyClicks[0]
 	now := time.Now()
@@ -1253,6 +1293,237 @@ func (s *Store) DeleteSite(id int) error {
 		}
 	}
 	return errors.New("站点不存在")
+}
+
+func (s *Store) SetSiteSortOrder(id int, order int) error {
+	if order < 0 {
+		order = 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Sites {
+		if s.data.Sites[i].ID == id {
+			s.data.Sites[i].SortOrder = order
+			return s.saveLocked()
+		}
+	}
+	return errors.New("站点不存在")
+}
+
+func (s *Store) MoveSiteInCategory(id int, dir string, catID int, section string, query string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	targetIdx := -1
+	for i := range s.data.Sites {
+		if s.data.Sites[i].ID == id {
+			targetIdx = i
+			break
+		}
+	}
+	if targetIdx < 0 {
+		return errors.New("站点不存在")
+	}
+
+	if dir == "reset" {
+		s.data.Sites[targetIdx].SortOrder = 0
+		return s.saveLocked()
+	}
+
+	effectiveCatID := catID
+	if effectiveCatID <= 0 && section == "" && strings.TrimSpace(query) == "" {
+		effectiveCatID = s.data.Sites[targetIdx].CategoryID
+	}
+
+	if dir == "pin" {
+		hasOrderOne := false
+		for i := range s.data.Sites {
+			if effectiveCatID > 0 && s.data.Sites[i].CategoryID != effectiveCatID {
+				continue
+			}
+			if s.data.Sites[i].ID != id && s.data.Sites[i].SortOrder == 1 {
+				hasOrderOne = true
+				break
+			}
+		}
+		if hasOrderOne {
+			for i := range s.data.Sites {
+				if effectiveCatID > 0 && s.data.Sites[i].CategoryID != effectiveCatID {
+					continue
+				}
+				if s.data.Sites[i].ID != id && s.data.Sites[i].SortOrder > 0 {
+					s.data.Sites[i].SortOrder++
+				}
+			}
+		}
+		s.data.Sites[targetIdx].SortOrder = 1
+		return s.saveLocked()
+	}
+
+	if dir != "up" && dir != "down" {
+		return errors.New("不支持的移动方向")
+	}
+
+	q := strings.ToLower(strings.TrimSpace(query))
+	sec := strings.TrimSpace(section)
+	var view []Site
+	for _, item := range s.data.Sites {
+		if effectiveCatID > 0 && item.CategoryID != effectiveCatID {
+			continue
+		}
+		if sec != "" && item.Section != sec {
+			continue
+		}
+		if q != "" {
+			haystack := strings.ToLower(item.Name + " " + item.SubTitle + " " + item.Desc + " " + item.URL)
+			if !strings.Contains(haystack, q) {
+				continue
+			}
+		}
+		view = append(view, item)
+	}
+	sortSitesByRankAndClicks(view)
+
+	pos := -1
+	for i := range view {
+		if view[i].ID == id {
+			pos = i
+			break
+		}
+	}
+	if pos < 0 {
+		return errors.New("当前列表中未找到该站点")
+	}
+	swapPos := pos - 1
+	if dir == "down" {
+		swapPos = pos + 1
+	}
+	if swapPos < 0 || swapPos >= len(view) {
+		return nil
+	}
+	view[pos], view[swapPos] = view[swapPos], view[pos]
+	limit := pos
+	if swapPos > limit {
+		limit = swapPos
+	}
+	idxByID := make(map[int]int, len(s.data.Sites))
+	for i, item := range s.data.Sites {
+		idxByID[item.ID] = i
+	}
+	for k := 0; k <= limit; k++ {
+		if si, ok := idxByID[view[k].ID]; ok {
+			s.data.Sites[si].SortOrder = k + 1
+		}
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) ReorderSites(ids []int, offset int) error {
+	if offset < 0 {
+		offset = 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idxByID := make(map[int]int, len(s.data.Sites))
+	for i, item := range s.data.Sites {
+		idxByID[item.ID] = i
+	}
+	rank := 1
+	seen := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if si, ok := idxByID[id]; ok {
+			s.data.Sites[si].SortOrder = offset + rank
+			rank++
+		}
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) ResetCategorySiteSort(catID int) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count := 0
+	for i := range s.data.Sites {
+		if catID > 0 && s.data.Sites[i].CategoryID != catID {
+			continue
+		}
+		if s.data.Sites[i].SortOrder > 0 {
+			s.data.Sites[i].SortOrder = 0
+			count++
+		}
+	}
+	if count == 0 {
+		return 0, nil
+	}
+	return count, s.saveLocked()
+}
+
+func (s *Store) MoveCategory(id int, dir string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i, c := range s.data.Categories {
+		if c.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return errors.New("分类不存在")
+	}
+	switch dir {
+	case "top":
+		if idx == 0 {
+			return nil
+		}
+		cat := s.data.Categories[idx]
+		copy(s.data.Categories[1:idx+1], s.data.Categories[0:idx])
+		s.data.Categories[0] = cat
+	case "up":
+		if idx == 0 {
+			return nil
+		}
+		s.data.Categories[idx], s.data.Categories[idx-1] = s.data.Categories[idx-1], s.data.Categories[idx]
+	case "down":
+		if idx >= len(s.data.Categories)-1 {
+			return nil
+		}
+		s.data.Categories[idx], s.data.Categories[idx+1] = s.data.Categories[idx+1], s.data.Categories[idx]
+	default:
+		return errors.New("不支持的移动方向")
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) ReorderCategories(ids []int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	byID := make(map[int]Category, len(s.data.Categories))
+	for _, c := range s.data.Categories {
+		byID[c.ID] = c
+	}
+	out := make([]Category, 0, len(s.data.Categories))
+	seen := make(map[int]bool, len(s.data.Categories))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		if c, ok := byID[id]; ok {
+			out = append(out, c)
+			seen[id] = true
+		}
+	}
+	for _, c := range s.data.Categories {
+		if !seen[c.ID] {
+			out = append(out, c)
+		}
+	}
+	s.data.Categories = out
+	return s.saveLocked()
 }
 
 func (s *Store) UpdateSiteIconURL(id int, iconURL string) error {

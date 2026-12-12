@@ -924,22 +924,14 @@ func TestHomeLinksPrioritizeHighWeightSites(t *testing.T) {
 		t.Fatalf("TopSites 总百度权重偏低: %d", sumBR)
 	}
 
-	// 验证分类预览同样优先展示高权重站点（例如财经类优先东方财富，开发/论坛优先 GitHub）
+	// 验证分类预览默认按点击量（TotalClicks）降序排列
 	cats := store.Categories()
-	catIDByName := make(map[string]int, len(cats))
 	for _, c := range cats {
-		catIDByName[c.Name] = c.ID
-	}
-	if cid, ok := catIDByName["财经"]; ok {
-		prev := store.CategoryPreviewSites(cid, 5)
-		if len(prev) == 0 || prev[0].BaiduWeight < 8 {
-			t.Fatalf("财经分类头部站点权重未优先: %+v", prev)
-		}
-	}
-	if cid, ok := catIDByName["论坛"]; ok {
-		prev := store.CategoryPreviewSites(cid, 5)
-		if len(prev) == 0 || prev[0].BaiduWeight < 9 {
-			t.Fatalf("论坛分类头部站点权重未优先: %+v", prev)
+		prev := store.CategoryPreviewSites(c.ID, 5)
+		for i := 1; i < len(prev); i++ {
+			if prev[i].TotalClicks > prev[i-1].TotalClicks {
+				t.Fatalf("分类 %s 预览未按点击量降序排列: prev[%d]=%d < prev[%d]=%d", c.Name, i-1, prev[i-1].TotalClicks, i, prev[i].TotalClicks)
+			}
 		}
 	}
 }
@@ -1368,5 +1360,191 @@ func TestPagesRichTextInitialClicks15DayTrendSitemapAndPromo(t *testing.T) {
 	handler.ServeHTTP(recXML, reqXML)
 	if recXML.Code != http.StatusOK || !strings.Contains(recXML.Body.String(), "https://nav.example.test/html/ls/") {
 		t.Fatalf("Sitemap 重建或主域名配置未生效: code=%d", recXML.Code)
+	}
+}
+
+func TestHomeUpdateInternalLinksAndManualClickSorting(t *testing.T) {
+	_, store, handler := newTestApp(t)
+
+	// 1. 首页「资源更新」与「新鲜趣事」即使含 ExternalURL，也统一输出站内详情链接
+	nowFull := time.Now().Format("2006-01-02 15:04:05")
+	added, _, err := store.IngestCrawledArticles(CrawlSource{
+		ID:         99,
+		Name:       "爱Q生活网",
+		TargetKind: 3,
+		Badge:      "第三方",
+	}, []CrawledItem{
+		{
+			Title:       "测试第三方采集线报跳站内详情",
+			URL:         "https://external.example.test/post/1001",
+			PublishedAt: nowFull,
+			HasDate:     true,
+		},
+	})
+	if err != nil || added != 1 {
+		t.Fatalf("导入采集文章失败: added=%d err=%v", added, err)
+	}
+	art3 := store.Articles(3)[0]
+	art1, err := store.AddArticleWithOptions(1, "活动资讯", "新鲜趣事", "测试新鲜趣事跳站内详情", "趣事摘要", "趣事正文", "<p>趣事正文</p>", 5)
+	if err != nil {
+		t.Fatalf("保存趣事文章失败: %v", err)
+	}
+
+	reqHome := httptest.NewRequest(http.MethodGet, "/", nil)
+	recHome := httptest.NewRecorder()
+	handler.ServeHTTP(recHome, reqHome)
+	homeBody := recHome.Body.String()
+	wantArt3 := fmt.Sprintf(`href="/html/update/3/%d.html"`, art3.ID)
+	wantArt1 := fmt.Sprintf(`href="/html/update/1/%d.html"`, art1.ID)
+	if !strings.Contains(homeBody, wantArt3) || !strings.Contains(homeBody, wantArt1) {
+		t.Fatalf("首页未渲染站内详情链接: want3=%s want1=%s", wantArt3, wantArt1)
+	}
+	if strings.Contains(homeBody, fmt.Sprintf("/article-go/%d", art3.ID)) || strings.Contains(homeBody, fmt.Sprintf("/article-go/%d", art1.ID)) {
+		t.Fatalf("首页仍存在旧的 /article-go/ 外链直跳")
+	}
+
+	reqDetail := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/html/update/3/%d.html", art3.ID), nil)
+	recDetail := httptest.NewRecorder()
+	handler.ServeHTTP(recDetail, reqDetail)
+	if recDetail.Code != http.StatusOK || !strings.Contains(recDetail.Body.String(), "https://external.example.test/post/1001") {
+		t.Fatalf("站内详情页未正常渲染原文地址: code=%d", recDetail.Code)
+	}
+
+	// 2. 分类预览与分类列表页按点击量降序排列
+	catSites := store.SitesByCategory(1, "")
+	if len(catSites) < 3 {
+		t.Fatalf("分类 1 站点不足 3 个")
+	}
+	lowSite := catSites[len(catSites)-1]
+	lowSite.TotalClicks = catSites[0].TotalClicks + 5000
+	lowSite.MonthClicks = lowSite.TotalClicks
+	if _, err := store.SaveSite(lowSite, true); err != nil {
+		t.Fatalf("提升点击量失败: %v", err)
+	}
+	previewAfterClicks := store.CategoryPreviewSites(1, 5)
+	if previewAfterClicks[0].ID != lowSite.ID {
+		t.Fatalf("点击量最高站点未排到分类预览第1位: got=%d want=%d", previewAfterClicks[0].ID, lowSite.ID)
+	}
+	reqCat := httptest.NewRequest(http.MethodGet, "/html/ls/1.html", nil)
+	recCat := httptest.NewRecorder()
+	handler.ServeHTTP(recCat, reqCat)
+	if recCat.Code != http.StatusOK || !strings.Contains(recCat.Body.String(), lowSite.Name) {
+		t.Fatalf("分类页渲染异常: code=%d", recCat.Code)
+	}
+
+	// 3. 登录后台验证站点手动设位、置顶/上下移、拖拽 API 重排、清空恢复热度
+	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
+		"username": {"admin"},
+		"password": {"admin123"},
+	}.Encode()))
+	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recLogin := httptest.NewRecorder()
+	handler.ServeHTTP(recLogin, reqLogin)
+	adminCookie := recLogin.Result().Cookies()[0]
+
+	reqSitesPage := httptest.NewRequest(http.MethodGet, "/admin/sites", nil)
+	reqSitesPage.AddCookie(adminCookie)
+	recSitesPage := httptest.NewRecorder()
+	handler.ServeHTTP(recSitesPage, reqSitesPage)
+	csrf := regexp.MustCompile(`name="csrf_token"\s+value="([^"]+)"`).FindStringSubmatch(recSitesPage.Body.String())[1]
+
+	secondSite := previewAfterClicks[1]
+	thirdSite := previewAfterClicks[2]
+
+	// 3a. 给 thirdSite 设 sort_order=1，立即超车到分类预览与列表第1位
+	reqSort := httptest.NewRequest(http.MethodPost, "/admin/sites/sort", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"id":         {fmt.Sprintf("%d", thirdSite.ID)},
+		"sort_order": {"1"},
+		"ret_cat":    {"1"},
+	}.Encode()))
+	reqSort.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSort.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqSort)
+	if got := store.CategoryPreviewSites(1, 5)[0].ID; got != thirdSite.ID {
+		t.Fatalf("手动设位 sort_order=1 未置顶: got=%d want=%d", got, thirdSite.ID)
+	}
+
+	// 3b. 测试 pin 置顶与 down 下移
+	reqPin := httptest.NewRequest(http.MethodPost, "/admin/sites/move", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"id":         {fmt.Sprintf("%d", secondSite.ID)},
+		"dir":        {"pin"},
+		"ret_cat":    {"1"},
+	}.Encode()))
+	reqPin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqPin.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqPin)
+	if got := store.SitesByCategory(1, "")[0].ID; got != secondSite.ID {
+		t.Fatalf("一键置顶未生效: got=%d want=%d", got, secondSite.ID)
+	}
+
+	// 3c. 测试拖拽 API /admin/api/sites/reorder
+	reqReorder := httptest.NewRequest(http.MethodPost, "/admin/api/sites/reorder", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"ids":        {fmt.Sprintf("%d,%d,%d", lowSite.ID, thirdSite.ID, secondSite.ID)},
+		"offset":     {"0"},
+	}.Encode()))
+	reqReorder.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqReorder.AddCookie(adminCookie)
+	recReorder := httptest.NewRecorder()
+	handler.ServeHTTP(recReorder, reqReorder)
+	if recReorder.Code != http.StatusOK || !strings.Contains(recReorder.Body.String(), `"ok":true`) {
+		t.Fatalf("站点拖拽重排接口失败: code=%d body=%s", recReorder.Code, recReorder.Body.String())
+	}
+	reordered := store.CategoryPreviewSites(1, 3)
+	if reordered[0].ID != lowSite.ID || reordered[1].ID != thirdSite.ID || reordered[2].ID != secondSite.ID {
+		t.Fatalf("站点拖拽重排顺序未生效: %+v", []int{reordered[0].ID, reordered[1].ID, reordered[2].ID})
+	}
+
+	// 3d. 清空分类手动排序，恢复纯点击量降序
+	reqReset := httptest.NewRequest(http.MethodPost, "/admin/sites/reset-sort", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"cat":        {"1"},
+		"ret_cat":    {"1"},
+	}.Encode()))
+	reqReset.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqReset.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqReset)
+	afterReset := store.SitesByCategory(1, "")
+	for i := 1; i < len(afterReset); i++ {
+		if afterReset[i].SortOrder != 0 {
+			t.Fatalf("清空手动排序后仍有 SortOrder!=0: id=%d order=%d", afterReset[i].ID, afterReset[i].SortOrder)
+		}
+		if afterReset[i].TotalClicks > afterReset[i-1].TotalClicks {
+			t.Fatalf("恢复纯热度后未按点击量降序: %d > %d", afterReset[i].TotalClicks, afterReset[i-1].TotalClicks)
+		}
+	}
+
+	// 4. 分类手动排序（置顶 / 下移 / 拖拽重排）同步前后台
+	catsBefore := store.Categories()
+	lastCat := catsBefore[len(catsBefore)-1]
+	reqCatTop := httptest.NewRequest(http.MethodPost, "/admin/categories/move", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"id":         {fmt.Sprintf("%d", lastCat.ID)},
+		"dir":        {"top"},
+	}.Encode()))
+	reqCatTop.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqCatTop.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqCatTop)
+	if store.Categories()[0].ID != lastCat.ID {
+		t.Fatalf("分类置顶未生效: got=%d want=%d", store.Categories()[0].ID, lastCat.ID)
+	}
+
+	// 恢复原分类顺序通过拖拽 API
+	origIDs := make([]string, 0, len(catsBefore))
+	for _, c := range catsBefore {
+		origIDs = append(origIDs, fmt.Sprintf("%d", c.ID))
+	}
+	reqCatReorder := httptest.NewRequest(http.MethodPost, "/admin/api/categories/reorder", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"ids":        {strings.Join(origIDs, ",")},
+	}.Encode()))
+	reqCatReorder.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqCatReorder.AddCookie(adminCookie)
+	recCatReorder := httptest.NewRecorder()
+	handler.ServeHTTP(recCatReorder, reqCatReorder)
+	if recCatReorder.Code != http.StatusOK || store.Categories()[0].ID != catsBefore[0].ID {
+		t.Fatalf("分类拖拽重排未生效: code=%d", recCatReorder.Code)
 	}
 }

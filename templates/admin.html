@@ -147,6 +147,7 @@
         <label>初始/今日点击量<input type="number" name="today_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TodayClicks}}{{else}}1{{end}}"></label>
         <label>初始/本月点击量<input type="number" name="month_clicks" min="0" value="{{if .EditSite}}{{.EditSite.MonthClicks}}{{else}}1{{end}}"></label>
         <label>初始/累计点击量<input type="number" name="total_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TotalClicks}}{{else}}1{{end}}"></label>
+        <label>手动排序位（0=按热度自动，1最前）<input type="number" name="sort_order" min="0" value="{{if .EditSite}}{{.EditSite.SortOrder}}{{else}}0{{end}}"></label>
         <div class="adm-span-2 adm-ico-field">
           <span>平台真实 ICO 图标（留空自动抓取，或点击右侧实时获取并缓存）</span>
           <div class="adm-ico-row">
@@ -185,18 +186,87 @@
           <input type="search" name="q" value="{{.Query}}" placeholder="搜索名称或域名">
           <button type="submit" class="adm-btn adm-btn-ghost">筛选</button>
         </form>
+        <form method="post" action="{{$.AdminBase}}/sites/reset-sort" class="adm-inline-form">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="cat" value="{{.FilterCat}}">
+          <input type="hidden" name="ret_cat" value="{{.FilterCat}}">
+          <input type="hidden" name="ret_section" value="{{.FilterSec}}">
+          <input type="hidden" name="ret_q" value="{{.Query}}">
+          <input type="hidden" name="ret_page" value="{{.Page}}">
+          <button type="submit" class="adm-btn adm-btn-ghost">恢复纯热度排序</button>
+        </form>
         <form method="post" action="{{$.AdminBase}}/sites/warmup-icons" class="adm-inline-form">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <button type="submit" class="adm-btn adm-btn-primary">批量预抓 ICO</button>
         </form>
       </div>
-      <div class="adm-url-sub" style="margin-bottom:10px;">共匹配 <strong>{{.TotalFiltered}}</strong> 个站点 · 第 <strong>{{.Page}} / {{.TotalPages}}</strong> 页（每页 80 条）</div>
+      <div class="adm-url-sub" style="margin-bottom:10px;">共匹配 <strong>{{.TotalFiltered}}</strong> 个站点 · 第 <strong>{{.Page}} / {{.TotalPages}}</strong> 页（每页 80 条）· 默认按点击热度降序；支持<strong>拖动左侧 ⋮⋮ 排序</strong>或填排序位（1最前，0恢复热度）<span id="sortSaveNotice" class="adm-sort-notice"></span></div>
       <div class="adm-table-wrap">
         <table class="adm-table">
-          <thead><tr><th>ID</th><th>站点</th><th>分类</th><th>区位</th><th>今日/总点击</th><th>操作</th></tr></thead>
-          <tbody>
+          <thead><tr><th>排序位置</th><th>ID</th><th>站点</th><th>分类</th><th>区位</th><th>今日/总点击</th><th>操作</th></tr></thead>
+          <tbody id="sortableSitesBody" data-offset="{{.PageOffset}}">
             {{range .Sites}}
-            <tr>
+            <tr data-id="{{.ID}}" draggable="true">
+              <td class="adm-sort-cell">
+                <div class="adm-sort-row">
+                  <span class="adm-drag-handle" title="按住上下拖动调整位置">⋮⋮</span>
+                  <span class="adm-sort-badge {{if gt .SortOrder 0}}is-manual{{end}}" data-role="sort-badge">{{if gt .SortOrder 0}}手动 #{{.SortOrder}}{{else}}热度{{end}}</span>
+                </div>
+                <div class="adm-sort-actions">
+                  <form method="post" action="{{$.AdminBase}}/sites/sort" class="adm-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="id" value="{{.ID}}">
+                    <input type="hidden" name="ret_cat" value="{{$.FilterCat}}">
+                    <input type="hidden" name="ret_section" value="{{$.FilterSec}}">
+                    <input type="hidden" name="ret_q" value="{{$.Query}}">
+                    <input type="hidden" name="ret_page" value="{{$.Page}}">
+                    <input type="number" name="sort_order" min="0" value="{{.SortOrder}}" class="adm-sort-input" aria-label="排序位">
+                    <button type="submit" class="adm-btn-xs">设位</button>
+                  </form>
+                  <form method="post" action="{{$.AdminBase}}/sites/move" class="adm-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="id" value="{{.ID}}">
+                    <input type="hidden" name="dir" value="pin">
+                    <input type="hidden" name="ret_cat" value="{{$.FilterCat}}">
+                    <input type="hidden" name="ret_section" value="{{$.FilterSec}}">
+                    <input type="hidden" name="ret_q" value="{{$.Query}}">
+                    <input type="hidden" name="ret_page" value="{{$.Page}}">
+                    <button type="submit" class="adm-btn-xs">置顶</button>
+                  </form>
+                  <form method="post" action="{{$.AdminBase}}/sites/move" class="adm-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="id" value="{{.ID}}">
+                    <input type="hidden" name="dir" value="up">
+                    <input type="hidden" name="ret_cat" value="{{$.FilterCat}}">
+                    <input type="hidden" name="ret_section" value="{{$.FilterSec}}">
+                    <input type="hidden" name="ret_q" value="{{$.Query}}">
+                    <input type="hidden" name="ret_page" value="{{$.Page}}">
+                    <button type="submit" class="adm-btn-xs" title="上移一位">↑</button>
+                  </form>
+                  <form method="post" action="{{$.AdminBase}}/sites/move" class="adm-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="id" value="{{.ID}}">
+                    <input type="hidden" name="dir" value="down">
+                    <input type="hidden" name="ret_cat" value="{{$.FilterCat}}">
+                    <input type="hidden" name="ret_section" value="{{$.FilterSec}}">
+                    <input type="hidden" name="ret_q" value="{{$.Query}}">
+                    <input type="hidden" name="ret_page" value="{{$.Page}}">
+                    <button type="submit" class="adm-btn-xs" title="下移一位">↓</button>
+                  </form>
+                  {{if gt .SortOrder 0}}
+                  <form method="post" action="{{$.AdminBase}}/sites/move" class="adm-inline-form">
+                    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                    <input type="hidden" name="id" value="{{.ID}}">
+                    <input type="hidden" name="dir" value="reset">
+                    <input type="hidden" name="ret_cat" value="{{$.FilterCat}}">
+                    <input type="hidden" name="ret_section" value="{{$.FilterSec}}">
+                    <input type="hidden" name="ret_q" value="{{$.Query}}">
+                    <input type="hidden" name="ret_page" value="{{$.Page}}">
+                    <button type="submit" class="adm-btn-xs" title="恢复按热度自动排序">自动</button>
+                  </form>
+                  {{end}}
+                </div>
+              </td>
               <td>#{{.ID}}</td>
               <td>
                 <div class="adm-site-cell">
@@ -251,26 +321,53 @@
       </form>
     </section>
     <section class="adm-panel">
-      <h2>全部分类 ({{len .Categories}})</h2>
+      <div class="adm-panel-head">
+        <h2>全部分类 ({{len .Categories}})</h2>
+        <span class="adm-url-sub">支持按住左侧 ⋮⋮ 拖动整行排序，或点击右侧置顶/上下移位<span id="catSortNotice" class="adm-sort-notice"></span></span>
+      </div>
       <table class="adm-table">
-        <thead><tr><th>ID</th><th>分类名称（可改名保存）</th><th>包含站点数</th><th>操作</th></tr></thead>
-        <tbody>
-          {{range .Categories}}
-          <tr>
-            <td>#{{.ID}}</td>
+        <thead><tr><th>排序</th><th>ID</th><th>分类名称（可改名保存）</th><th>包含站点数</th><th>操作</th></tr></thead>
+        <tbody id="sortableCatsBody">
+          {{range $idx, $cat := .Categories}}
+          <tr data-id="{{$cat.ID}}" draggable="true">
+            <td class="adm-sort-cell">
+              <div class="adm-sort-row">
+                <span class="adm-drag-handle" title="按住上下拖动调整分类顺序">⋮⋮</span>
+                <span class="adm-sort-badge is-manual" data-role="cat-pos">#{{add $idx 1}}</span>
+              </div>
+            </td>
+            <td>#{{$cat.ID}}</td>
             <td>
               <form method="post" action="{{$.AdminBase}}/categories/save" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                <input type="hidden" name="id" value="{{.ID}}">
-                <input type="text" name="name" value="{{.Name}}" class="adm-input-sm">
+                <input type="hidden" name="id" value="{{$cat.ID}}">
+                <input type="text" name="name" value="{{$cat.Name}}" class="adm-input-sm">
                 <button type="submit" class="adm-btn-xs">改名</button>
               </form>
             </td>
-            <td>{{index $.CatCounts .ID}} 站</td>
-            <td>
+            <td>{{index $.CatCounts $cat.ID}} 站</td>
+            <td class="adm-ops">
+              <form method="post" action="{{$.AdminBase}}/categories/move" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{$cat.ID}}">
+                <input type="hidden" name="dir" value="top">
+                <button type="submit" class="adm-btn-xs">置顶</button>
+              </form>
+              <form method="post" action="{{$.AdminBase}}/categories/move" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{$cat.ID}}">
+                <input type="hidden" name="dir" value="up">
+                <button type="submit" class="adm-btn-xs">↑</button>
+              </form>
+              <form method="post" action="{{$.AdminBase}}/categories/move" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{$cat.ID}}">
+                <input type="hidden" name="dir" value="down">
+                <button type="submit" class="adm-btn-xs">↓</button>
+              </form>
               <form method="post" action="{{$.AdminBase}}/categories/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="hidden" name="id" value="{{$cat.ID}}">
                 <button type="submit" class="adm-btn-xs adm-btn-danger">删除</button>
               </form>
             </td>
@@ -1463,6 +1560,114 @@
             btn.classList.remove("active");
           }
         }
+      });
+    });
+
+    function bindTableDragSort(tbodyId, apiPath, noticeId, extraParamsFn, onSaved) {
+      var tbody = document.getElementById(tbodyId);
+      if (!tbody) return;
+      var draggingRow = null;
+      var noticeEl = document.getElementById(noticeId);
+
+      tbody.addEventListener("dragstart", function (e) {
+        if (e.target && e.target.closest("input, button, a, select, textarea")) {
+          e.preventDefault();
+          return;
+        }
+        var tr = e.target.closest("tr[data-id]");
+        if (!tr) return;
+        draggingRow = tr;
+        tr.classList.add("is-dragging");
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", tr.getAttribute("data-id") || "");
+        }
+      });
+
+      tbody.addEventListener("dragover", function (e) {
+        if (!draggingRow) return;
+        e.preventDefault();
+        var target = e.target.closest("tr[data-id]");
+        if (!target || target === draggingRow) return;
+        tbody.querySelectorAll("tr.is-drag-over").forEach(function (el) { el.classList.remove("is-drag-over"); });
+        target.classList.add("is-drag-over");
+        var rect = target.getBoundingClientRect();
+        var after = (e.clientY - rect.top) > rect.height / 2;
+        tbody.insertBefore(draggingRow, after ? target.nextSibling : target);
+      });
+
+      tbody.addEventListener("drop", function (e) {
+        if (!draggingRow) return;
+        e.preventDefault();
+        tbody.querySelectorAll("tr.is-drag-over").forEach(function (el) { el.classList.remove("is-drag-over"); });
+      });
+
+      tbody.addEventListener("dragend", function () {
+        if (!draggingRow) return;
+        draggingRow.classList.remove("is-dragging");
+        tbody.querySelectorAll("tr.is-drag-over").forEach(function (el) { el.classList.remove("is-drag-over"); });
+        draggingRow = null;
+
+        var ids = Array.from(tbody.querySelectorAll("tr[data-id]")).map(function (tr) {
+          return tr.getAttribute("data-id");
+        }).filter(Boolean);
+        if (!ids.length) return;
+
+        var p = new URLSearchParams();
+        p.set("csrf_token", pageCSRF);
+        p.set("ids", ids.join(","));
+        if (extraParamsFn) extraParamsFn(tbody, p);
+
+        if (noticeEl) {
+          noticeEl.textContent = " · 正在保存排序...";
+          noticeEl.style.color = "#64748b";
+        }
+        fetch(adminBase + apiPath, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: p.toString()
+        }).then(function (r) { return r.json(); }).then(function (d) {
+          if (d && d.ok) {
+            if (onSaved) onSaved(tbody, d);
+            if (noticeEl) {
+              noticeEl.textContent = " · 拖拽排序已自动保存，前台已同步";
+              noticeEl.style.color = "#059669";
+            }
+          } else if (noticeEl) {
+            noticeEl.textContent = " · 保存失败：" + ((d && d.error) || "未知错误");
+            noticeEl.style.color = "#dc2626";
+          }
+        }).catch(function () {
+          if (noticeEl) {
+            noticeEl.textContent = " · 网络异常，排序未保存";
+            noticeEl.style.color = "#dc2626";
+          }
+        });
+      });
+    }
+
+    bindTableDragSort("sortableSitesBody", "/api/sites/reorder", "sortSaveNotice", function (tbody, p) {
+      p.set("offset", tbody.getAttribute("data-offset") || "0");
+    }, function (tbody, d) {
+      var orders = (d && d.orders) || {};
+      tbody.querySelectorAll("tr[data-id]").forEach(function (tr) {
+        var id = tr.getAttribute("data-id");
+        var ord = orders[id];
+        if (!ord) return;
+        var inp = tr.querySelector('input[name="sort_order"]');
+        if (inp) inp.value = ord;
+        var badge = tr.querySelector('[data-role="sort-badge"]');
+        if (badge) {
+          badge.textContent = "手动 #" + ord;
+          badge.classList.add("is-manual");
+        }
+      });
+    });
+
+    bindTableDragSort("sortableCatsBody", "/api/categories/reorder", "catSortNotice", null, function (tbody) {
+      tbody.querySelectorAll("tr[data-id]").forEach(function (tr, idx) {
+        var pos = tr.querySelector('[data-role="cat-pos"]');
+        if (pos) pos.textContent = "#" + (idx + 1);
       });
     });
   })();
