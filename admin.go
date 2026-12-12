@@ -128,6 +128,7 @@ type AdminPageData struct {
 	TopSites     []Site
 	CrawlSources     []CrawlSource
 	EditSource       *CrawlSource
+	EditChannel      *ResourceChannel
 	CrawlLogs        []CrawlLog
 	ResourceChannels []ResourceChannel
 	R2HasSecret      bool
@@ -175,6 +176,7 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/softwares/delete", a.handleAdminSoftwaresDelete)
 	mux.HandleFunc("POST /admin/channels/save", a.handleAdminChannelsSave)
 	mux.HandleFunc("POST /admin/channels/delete", a.handleAdminChannelsDelete)
+	mux.HandleFunc("POST /admin/channels/refresh-icon", a.handleAdminChannelsRefreshIcon)
 
 	mux.HandleFunc("GET /admin/pages", a.handleAdminPages)
 	mux.HandleFunc("POST /admin/pages/promo", a.handleAdminPromoSave)
@@ -184,6 +186,8 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/crawler/sources/save", a.handleAdminCrawlerSave)
 	mux.HandleFunc("POST /admin/crawler/sources/toggle", a.handleAdminCrawlerToggle)
 	mux.HandleFunc("POST /admin/crawler/sources/delete", a.handleAdminCrawlerDelete)
+	mux.HandleFunc("POST /admin/crawler/sources/refresh-icon", a.handleAdminCrawlerRefreshIcon)
+	mux.HandleFunc("POST /admin/crawler/sources/warmup-icons", a.handleAdminCrawlerWarmupIcons)
 	mux.HandleFunc("POST /admin/crawler/sources/run", a.handleAdminCrawlerRunOne)
 	mux.HandleFunc("POST /admin/crawler/run-all", a.handleAdminCrawlerRunAll)
 	mux.HandleFunc("POST /admin/api/crawler/preview", a.handleAdminCrawlerPreview)
@@ -830,6 +834,11 @@ func (a *App) handleAdminContent(w http.ResponseWriter, r *http.Request) {
 	data.Articles = a.store.Articles(0)
 	data.Softwares = a.store.Softwares()
 	data.ResourceChannels = a.store.ResourceChannels()
+	if editChID, _ := strconv.Atoi(r.URL.Query().Get("edit_ch")); editChID > 0 {
+		if ch, found := a.store.ResourceChannelByID(editChID); found {
+			data.EditChannel = &ch
+		}
+	}
 	a.renderAdmin(w, "admin.html", data)
 }
 
@@ -1445,23 +1454,34 @@ func (a *App) handleAdminChannelsSave(w http.ResponseWriter, r *http.Request) {
 		Scope:     r.FormValue("scope"),
 		Badge:     r.FormValue("badge"),
 		SourceURL: r.FormValue("source_url"),
+		IconURL:   strings.TrimSpace(r.FormValue("icon_url")),
 	})
 	if err != nil {
 		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
-	// 若添加第三方文章目录且填写了采集地址，自动同步创建 auto 抓取信源
-	if ch.Scope == "article" && ch.Mode == "third_party" && ch.SourceURL != "" {
-		_, _ = a.store.SaveCrawlSource(CrawlSource{
-			Name:        ch.Name,
-			Kind:        "auto",
-			URL:         ch.SourceURL,
-			TargetKind:  3,
-			Badge:       ch.Badge,
-			IntervalMin: 30,
-			MaxItems:    15,
-			Enabled:     true,
-		})
+	// 若添加第三方文章目录且填写了采集地址，仅在无同名抓取源时自动创建 auto 抓取信源
+	if id == 0 && ch.Scope == "article" && ch.Mode == "third_party" && ch.SourceURL != "" {
+		if _, exists := a.store.CrawlSourceByName(ch.Name); !exists {
+			_, _ = a.store.SaveCrawlSource(CrawlSource{
+				Name:        ch.Name,
+				Kind:        "auto",
+				URL:         ch.SourceURL,
+				TargetKind:  3,
+				Badge:       ch.Badge,
+				IntervalMin: 30,
+				MaxItems:    15,
+				Enabled:     true,
+				IconURL:     ch.IconURL,
+			})
+		}
+	}
+	if ch.IconURL == "" && isSafeHTTPURL(ch.SourceURL) {
+		go func(chID int, target string) {
+			if fname, _, _, ferr := a.favicon.FetchForURL(target, false); ferr == nil && fname != "" {
+				_ = a.store.UpdateResourceChannelIconURL(chID, "/favicon-cache/"+fname)
+			}
+		}(ch.ID, ch.SourceURL)
 	}
 	a.adminRedirect(w, r, "/admin/content", "目录「"+ch.Name+"」已保存", "")
 }
@@ -1472,11 +1492,49 @@ func (a *App) handleAdminChannelsDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	id, _ := strconv.Atoi(r.FormValue("id"))
-	if err := a.store.DeleteResourceChannel(id); err != nil {
+	name, pausedSource, err := a.store.DeleteResourceChannelWithInfo(id)
+	if err != nil {
 		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
-	a.adminRedirect(w, r, "/admin/content", "自定义目录已删除", "")
+	msg := "目录「" + name + "」已删除"
+	if pausedSource {
+		msg += "（已同步暂停同名自动抓取源，前后台左栏均已移除）"
+	}
+	a.adminRedirect(w, r, "/admin/content", msg, "")
+}
+
+func (a *App) handleAdminChannelsRefreshIcon(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
+	ch, found := a.store.ResourceChannelByID(id)
+	if !found {
+		a.adminRedirect(w, r, "/admin/content", "", "目录不存在")
+		return
+	}
+	targetURL := ch.SourceURL
+	if targetURL == "" {
+		if src, ok2 := a.store.CrawlSourceByName(ch.Name); ok2 {
+			targetURL = src.URL
+		}
+	}
+	if !isSafeHTTPURL(targetURL) {
+		a.adminRedirect(w, r, "/admin/content", "", "目录「"+ch.Name+"」尚未填写采集/来源网址，无法自动抓取 ICO")
+		return
+	}
+	fname, _, _, err := a.favicon.FetchForURL(targetURL, true)
+	if err != nil {
+		a.adminRedirect(w, r, "/admin/content", "", "抓取「"+ch.Name+"」图标失败："+err.Error())
+		return
+	}
+	if err := a.store.UpdateResourceChannelIconURL(id, "/favicon-cache/"+fname); err != nil {
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/content", "已成功获取目录「"+ch.Name+"」的平台 ICO 图标", "")
 }
 
 func crawlSourceFromForm(r *http.Request) CrawlSource {
@@ -1505,6 +1563,7 @@ func crawlSourceFromForm(r *http.Request) CrawlSource {
 		JSONLinkField:    r.FormValue("json_link_field"),
 		JSONSummaryField: r.FormValue("json_summary_field"),
 		Enabled:          enabled,
+		IconURL:          strings.TrimSpace(r.FormValue("icon_url")),
 	}
 }
 
@@ -1534,7 +1593,46 @@ func (a *App) handleAdminCrawlerSave(w http.ResponseWriter, r *http.Request) {
 		a.adminRedirect(w, r, "/admin/crawler", "", err.Error())
 		return
 	}
+	if src.IconURL == "" && isSafeHTTPURL(src.URL) {
+		go func(srcID int, target string) {
+			if fname, _, _, ferr := a.favicon.FetchForURL(target, false); ferr == nil && fname != "" {
+				_ = a.store.UpdateCrawlSourceIconURL(srcID, "/favicon-cache/"+fname)
+			}
+		}(src.ID, src.URL)
+	}
 	a.adminRedirect(w, r, "/admin/crawler", "资源抓取站点「"+src.Name+"」已保存", "")
+}
+
+func (a *App) handleAdminCrawlerRefreshIcon(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
+	src, found := a.store.CrawlSourceByID(id)
+	if !found {
+		a.adminRedirect(w, r, "/admin/crawler", "", "资源抓取信源不存在")
+		return
+	}
+	fname, _, _, err := a.favicon.FetchForURL(src.URL, true)
+	if err != nil {
+		a.adminRedirect(w, r, "/admin/crawler", "", "抓取「"+src.Name+"」图标失败："+err.Error())
+		return
+	}
+	if err := a.store.UpdateCrawlSourceIconURL(id, "/favicon-cache/"+fname); err != nil {
+		a.adminRedirect(w, r, "/admin/crawler", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/crawler", "已成功获取「"+src.Name+"」的平台 ICO 图标", "")
+}
+
+func (a *App) handleAdminCrawlerWarmupIcons(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	a.WarmupCrawlSources()
+	a.adminRedirect(w, r, "/admin/crawler", "已启动后台批量抓取资源站 ICO 任务，稍后刷新即可查看最新图标", "")
 }
 
 func (a *App) handleAdminCrawlerToggle(w http.ResponseWriter, r *http.Request) {

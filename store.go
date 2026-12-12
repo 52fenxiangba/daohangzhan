@@ -18,6 +18,13 @@ import (
 	"time"
 )
 
+const (
+	currentSchemaVersion = 2
+	defaultContactInfo   = "52fenxiangba@gamil.com"
+	defaultSiteHost      = "daohang.52fxb.com"
+	defaultSiteBaseURL   = "https://daohang.52fxb.com"
+)
+
 // Category 表示导航站点的一级分类。
 type Category struct {
 	ID   int    `json:"id"`
@@ -124,6 +131,7 @@ type ResourceChannel struct {
 	Scope     string `json:"scope"` // "article" | "software"
 	Badge     string `json:"badge"`
 	SourceURL string `json:"source_url,omitempty"`
+	IconURL   string `json:"icon_url,omitempty"`
 }
 
 // CrawlSource 表示参考 AIHOT 模式的文章资源自动抓取信源配置与监控状态。
@@ -146,6 +154,7 @@ type CrawlSource struct {
 	JSONLinkField    string `json:"json_link_field,omitempty"`
 	JSONSummaryField string `json:"json_summary_field,omitempty"`
 	Enabled          bool   `json:"enabled"`
+	IconURL          string `json:"icon_url,omitempty"`
 
 	// 监控与健康状态
 	DetectedMode     string `json:"detected_mode,omitempty"`
@@ -188,10 +197,11 @@ type CrawledItem struct {
 
 // ArticleSourceNav 表示前台文章资源页左侧动态来源导航项。
 type ArticleSourceNav struct {
-	Name   string
-	Mode   string // "local" | "third_party"
-	Count  int
-	SiteID int
+	Name    string
+	Mode    string // "local" | "third_party"
+	Count   int
+	SiteID  int
+	IconURL string
 }
 
 // ToolItem 表示免费在线工具项。
@@ -321,6 +331,7 @@ type DashboardStats struct {
 
 // StoreData 为 JSON 文件持久化的完整数据结构。
 type StoreData struct {
+	SchemaVersion    int               `json:"schema_version,omitempty"`
 	Settings         SiteSettings      `json:"settings"`
 	Categories       []Category        `json:"categories"`
 	Sites            []Site            `json:"sites"`
@@ -330,10 +341,11 @@ type StoreData struct {
 	FriendLinks      []FriendLink      `json:"friend_links"`
 	Submissions      []Submission      `json:"submissions"`
 	Feedbacks        []Feedback        `json:"feedbacks"`
-	CrawlSources     []CrawlSource     `json:"crawl_sources,omitempty"`
-	CrawlLogs        []CrawlLog        `json:"crawl_logs,omitempty"`
-	ResourceChannels []ResourceChannel `json:"resource_channels,omitempty"`
-	BaseToday        int               `json:"base_today"`
+	CrawlSources        []CrawlSource     `json:"crawl_sources,omitempty"`
+	CrawlLogs           []CrawlLog        `json:"crawl_logs,omitempty"`
+	ResourceChannels    []ResourceChannel `json:"resource_channels,omitempty"`
+	ChannelsInitialized bool              `json:"channels_initialized,omitempty"`
+	BaseToday           int               `json:"base_today"`
 	BaseMonth        int               `json:"base_month"`
 	BaseTotal        int               `json:"base_total"`
 }
@@ -440,83 +452,101 @@ func (s *Store) migrateDefaultsLocked() bool {
 		s.data.Settings.SitemapIntervalMin = seed.Settings.SitemapIntervalMin
 		changed = true
 	}
-	toolByID := make(map[string]ToolItem, len(seed.Tools))
-	for _, t := range seed.Tools {
-		toolByID[t.ID] = t
-	}
-	hasToolURL := false
-	for _, t := range s.data.Tools {
-		if strings.TrimSpace(t.URL) != "" {
-			hasToolURL = true
-			break
+
+	// 仅在首次从极旧版本（无 SchemaVersion 且站点数 < 500）升级时执行种子扩容；
+	// 已上线运行的服务器绝对保留用户已增删改的站点、分类、工具、文章与抓取源，绝不覆盖或复活已删除项。
+	isLegacyPreExpansion := s.data.SchemaVersion == 0 && len(s.data.Sites) < 500
+	if isLegacyPreExpansion {
+		toolByID := make(map[string]ToolItem, len(seed.Tools))
+		for _, t := range seed.Tools {
+			toolByID[t.ID] = t
 		}
-	}
-	if len(s.data.Tools) == 0 || !hasToolURL {
-		s.data.Tools = seed.Tools
-		changed = true
-	} else {
-		for i := range s.data.Tools {
-			if strings.TrimSpace(s.data.Tools[i].ShortName) == "" {
-				runes := []rune(strings.TrimSpace(s.data.Tools[i].Name))
-				if len(runes) > 4 {
-					runes = runes[:4]
-				}
-				s.data.Tools[i].ShortName = string(runes)
-				changed = true
+		hasToolURL := false
+		for _, t := range s.data.Tools {
+			if strings.TrimSpace(t.URL) != "" {
+				hasToolURL = true
+				break
 			}
-			if strings.TrimSpace(s.data.Tools[i].IconURL) == "" {
-				if def, ok := toolByID[s.data.Tools[i].ID]; ok && def.IconURL != "" {
-					s.data.Tools[i].IconURL = def.IconURL
+		}
+		if len(s.data.Tools) == 0 || !hasToolURL {
+			s.data.Tools = seed.Tools
+			changed = true
+		} else {
+			for i := range s.data.Tools {
+				if strings.TrimSpace(s.data.Tools[i].ShortName) == "" {
+					runes := []rune(strings.TrimSpace(s.data.Tools[i].Name))
+					if len(runes) > 4 {
+						runes = runes[:4]
+					}
+					s.data.Tools[i].ShortName = string(runes)
 					changed = true
 				}
+				if strings.TrimSpace(s.data.Tools[i].IconURL) == "" {
+					if def, ok := toolByID[s.data.Tools[i].ID]; ok && def.IconURL != "" {
+						s.data.Tools[i].IconURL = def.IconURL
+						changed = true
+					}
+				}
 			}
 		}
-	}
-	// 无损增量合并缺失分类（保留已有分类与 ID）
-	existingCatByName := make(map[string]int, len(s.data.Categories))
-	maxCatID := 0
-	for _, c := range s.data.Categories {
-		if c.ID > maxCatID {
-			maxCatID = c.ID
+
+		// 无损增量合并缺失分类（保留已有分类与 ID）
+		existingCatByName := make(map[string]int, len(s.data.Categories))
+		maxCatID := 0
+		for _, c := range s.data.Categories {
+			if c.ID > maxCatID {
+				maxCatID = c.ID
+			}
+			existingCatByName[c.Name] = c.ID
 		}
-		existingCatByName[c.Name] = c.ID
-	}
-	seedCatNameByID := make(map[int]string, len(seed.Categories))
-	for _, sc := range seed.Categories {
-		seedCatNameByID[sc.ID] = sc.Name
-		if _, exists := existingCatByName[sc.Name]; !exists {
-			maxCatID++
-			s.data.Categories = append(s.data.Categories, Category{ID: maxCatID, Name: sc.Name})
-			existingCatByName[sc.Name] = maxCatID
+		seedCatNameByID := make(map[int]string, len(seed.Categories))
+		for _, sc := range seed.Categories {
+			seedCatNameByID[sc.ID] = sc.Name
+			if _, exists := existingCatByName[sc.Name]; !exists {
+				maxCatID++
+				s.data.Categories = append(s.data.Categories, Category{ID: maxCatID, Name: sc.Name})
+				existingCatByName[sc.Name] = maxCatID
+				changed = true
+			}
+		}
+
+		// 无损增量合并扩容站点：按规范化域名去重，保留已有站点及点击统计
+		existingHosts := make(map[string]bool, len(s.data.Sites))
+		maxSiteID := 0
+		for _, site := range s.data.Sites {
+			if site.ID > maxSiteID {
+				maxSiteID = site.ID
+			}
+			existingHosts[strings.ToLower(hostFromURL(site.URL))] = true
+		}
+		for _, cand := range seed.Sites {
+			h := strings.ToLower(hostFromURL(cand.URL))
+			if h == "" || existingHosts[h] {
+				continue
+			}
+			if cname, ok := seedCatNameByID[cand.CategoryID]; ok {
+				if targetID, ok2 := existingCatByName[cname]; ok2 {
+					cand.CategoryID = targetID
+				}
+			}
+			existingHosts[h] = true
+			maxSiteID++
+			cand.ID = maxSiteID
+			s.data.Sites = append(s.data.Sites, cand)
+			changed = true
+		}
+		if len(s.data.CrawlSources) == 0 {
+			s.data.CrawlSources = seed.CrawlSources
+			changed = true
+		}
+		if calibrateSiteWeights(s.data.Sites) {
+			changed = true
+		}
+		if promoteHighWeightHomeSections(s.data.Sites) {
 			changed = true
 		}
 	}
 
-	// 无损增量合并扩容站点：按规范化域名去重，保留已有站点及点击统计
-	existingHosts := make(map[string]bool, len(s.data.Sites))
-	maxSiteID := 0
-	for _, site := range s.data.Sites {
-		if site.ID > maxSiteID {
-			maxSiteID = site.ID
-		}
-		existingHosts[strings.ToLower(hostFromURL(site.URL))] = true
-	}
-	for _, cand := range seed.Sites {
-		h := strings.ToLower(hostFromURL(cand.URL))
-		if h == "" || existingHosts[h] {
-			continue
-		}
-		if cname, ok := seedCatNameByID[cand.CategoryID]; ok {
-			if targetID, ok2 := existingCatByName[cname]; ok2 {
-				cand.CategoryID = targetID
-			}
-		}
-		existingHosts[h] = true
-		maxSiteID++
-		cand.ID = maxSiteID
-		s.data.Sites = append(s.data.Sites, cand)
-		changed = true
-	}
 	for i := range s.data.Articles {
 		if s.data.Articles[i].Kind == 1 && s.data.Articles[i].CoverClass == "" {
 			s.data.Articles[i].CoverClass = fmt.Sprintf("cover-bg-%d", (i%6)+1)
@@ -537,21 +567,55 @@ func (s *Store) migrateDefaultsLocked() bool {
 			changed = true
 		}
 	}
-	for i := range s.data.Articles {
-		if s.data.Articles[i].AutoCrawled && (s.data.Articles[i].Content != "" || s.data.Articles[i].Summary != "") {
-			s.data.Articles[i].Content = ""
-			s.data.Articles[i].Summary = ""
-			changed = true
+	if !s.data.ChannelsInitialized {
+		existingCh := make(map[string]bool, len(s.data.ResourceChannels))
+		maxChID := 0
+		for _, ch := range s.data.ResourceChannels {
+			if ch.ID > maxChID {
+				maxChID = ch.ID
+			}
+			existingCh[ch.Name] = true
 		}
-	}
-	if len(s.data.CrawlSources) == 0 {
-		s.data.CrawlSources = seed.CrawlSources
+		for _, def := range defaultResourceChannels() {
+			if existingCh[def.Name] {
+				continue
+			}
+			maxChID++
+			def.ID = maxChID
+			s.data.ResourceChannels = append(s.data.ResourceChannels, def)
+			existingCh[def.Name] = true
+		}
+		s.data.ChannelsInitialized = true
 		changed = true
 	}
-	if calibrateSiteWeights(s.data.Sites) {
-		changed = true
-	}
-	if promoteHighWeightHomeSections(s.data.Sites) {
+
+	// 一次性无损字段升级：仅当仍为旧默认占位值时更新联系方式与默认域名，用户自定义修改保持不变
+	if s.data.SchemaVersion < currentSchemaVersion {
+		if s.data.Settings.ContactQQ == "" || s.data.Settings.ContactQQ == "6595504" {
+			s.data.Settings.ContactQQ = defaultContactInfo
+		}
+		if s.data.Settings.SitemapBaseURL == "" {
+			s.data.Settings.SitemapBaseURL = defaultSiteBaseURL
+		}
+		if strings.Contains(s.data.Settings.Pages.AdHTML, "6595504") {
+			ad := strings.ReplaceAll(s.data.Settings.Pages.AdHTML, "QQ：<strong>6595504</strong>", "：<strong>"+defaultContactInfo+"</strong>")
+			ad = strings.ReplaceAll(ad, "6595504", defaultContactInfo)
+			s.data.Settings.Pages.AdHTML = ad
+		}
+		if strings.Contains(s.data.Settings.Pages.RulesHTML, "www.daohangzhan.com") {
+			s.data.Settings.Pages.RulesHTML = strings.ReplaceAll(s.data.Settings.Pages.RulesHTML, "www.daohangzhan.com", defaultSiteHost)
+		}
+		for i := range s.data.Settings.HomeBanners {
+			if strings.EqualFold(s.data.Settings.HomeBanners[i].SubTitle, "WWW.DAOHANGZHAN.COM") {
+				s.data.Settings.HomeBanners[i].SubTitle = strings.ToUpper(defaultSiteHost)
+			}
+		}
+		for i := range s.data.Sites {
+			if s.data.Sites[i].QQ == "" || s.data.Sites[i].QQ == "6595504" {
+				s.data.Sites[i].QQ = defaultContactInfo
+			}
+		}
+		s.data.SchemaVersion = currentSchemaVersion
 		changed = true
 	}
 	return changed
@@ -593,6 +657,7 @@ func normalizeAdminPath(raw string) (string, error) {
 	reserved := map[string]bool{
 		"/static": true, "/html": true, "/go": true, "/article-go": true,
 		"/api": true, "/favicon": true, "/favicon-cache": true, "/tool-favicon": true,
+		"/channel-favicon": true, "/crawler-favicon": true,
 		"/media": true, "/captcha": true, "/about.html": true, "/ad.html": true,
 		"/send.html": true, "/idea.html": true, "/sitemap.xml": true, "/robots.txt": true,
 	}
@@ -1804,6 +1869,13 @@ func (s *Store) SaveArticleSnapshot(id int, summary, contentHTML string) (Articl
 	return Article{}, false, nil
 }
 
+func isValidManagedIconURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	return strings.HasPrefix(raw, "/favicon-cache/") || strings.HasPrefix(raw, "/favicon/") || isSafeHTTPURL(raw)
+}
+
 func (s *Store) ResourceChannels() []ResourceChannel {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1812,10 +1884,22 @@ func (s *Store) ResourceChannels() []ResourceChannel {
 	return out
 }
 
+func (s *Store) ResourceChannelByID(id int) (ResourceChannel, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, ch := range s.data.ResourceChannels {
+		if ch.ID == id {
+			return ch, true
+		}
+	}
+	return ResourceChannel{}, false
+}
+
 func (s *Store) SaveResourceChannel(ch ResourceChannel) (ResourceChannel, error) {
 	ch.Name = strings.TrimSpace(ch.Name)
 	ch.Badge = strings.TrimSpace(ch.Badge)
 	ch.SourceURL = strings.TrimSpace(ch.SourceURL)
+	ch.IconURL = strings.TrimSpace(ch.IconURL)
 	if ch.Name == "" {
 		return ResourceChannel{}, errors.New("目录名称不能为空")
 	}
@@ -1831,16 +1915,40 @@ func (s *Store) SaveResourceChannel(ch ResourceChannel) (ResourceChannel, error)
 	if ch.SourceURL != "" && !isSafeHTTPURL(ch.SourceURL) {
 		return ResourceChannel{}, errors.New("第三方目录采集地址须为合法 http/https")
 	}
+	if !isValidManagedIconURL(ch.IconURL) {
+		ch.IconURL = ""
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.data.ChannelsInitialized = true
 	maxID := 0
 	for i := range s.data.ResourceChannels {
 		if s.data.ResourceChannels[i].ID > maxID {
 			maxID = s.data.ResourceChannels[i].ID
 		}
 		if s.data.ResourceChannels[i].ID == ch.ID && ch.ID > 0 {
+			old := s.data.ResourceChannels[i]
 			s.data.ResourceChannels[i] = ch
+			if old.Name != ch.Name {
+				for j := range s.data.Articles {
+					if s.data.Articles[j].SourceName == old.Name {
+						s.data.Articles[j].SourceName = ch.Name
+					}
+				}
+				for j := range s.data.CrawlSources {
+					if s.data.CrawlSources[j].Name == old.Name {
+						s.data.CrawlSources[j].Name = ch.Name
+					}
+				}
+			}
+			if ch.IconURL != "" {
+				for j := range s.data.CrawlSources {
+					if s.data.CrawlSources[j].Name == ch.Name && s.data.CrawlSources[j].IconURL == "" {
+						s.data.CrawlSources[j].IconURL = ch.IconURL
+					}
+				}
+			}
 			return ch, s.saveLocked()
 		}
 	}
@@ -1849,16 +1957,47 @@ func (s *Store) SaveResourceChannel(ch ResourceChannel) (ResourceChannel, error)
 	return ch, s.saveLocked()
 }
 
-func (s *Store) DeleteResourceChannel(id int) error {
+func (s *Store) UpdateResourceChannelIconURL(id int, iconURL string) error {
+	iconURL = strings.TrimSpace(iconURL)
+	if !isValidManagedIconURL(iconURL) {
+		return errors.New("图标地址无效")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i, ch := range s.data.ResourceChannels {
-		if ch.ID == id {
-			s.data.ResourceChannels = append(s.data.ResourceChannels[:i], s.data.ResourceChannels[i+1:]...)
+	for i := range s.data.ResourceChannels {
+		if s.data.ResourceChannels[i].ID == id {
+			s.data.ResourceChannels[i].IconURL = iconURL
 			return s.saveLocked()
 		}
 	}
 	return errors.New("目录不存在")
+}
+
+func (s *Store) DeleteResourceChannel(id int) error {
+	_, _, err := s.DeleteResourceChannelWithInfo(id)
+	return err
+}
+
+func (s *Store) DeleteResourceChannelWithInfo(id int) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, ch := range s.data.ResourceChannels {
+		if ch.ID == id {
+			name := ch.Name
+			s.data.ResourceChannels = append(s.data.ResourceChannels[:i], s.data.ResourceChannels[i+1:]...)
+			s.data.ChannelsInitialized = true
+			pausedSource := false
+			for j := range s.data.CrawlSources {
+				if s.data.CrawlSources[j].Name == name && s.data.CrawlSources[j].Enabled {
+					s.data.CrawlSources[j].Enabled = false
+					s.data.CrawlSources[j].NextCrawlAt = ""
+					pausedSource = true
+				}
+			}
+			return name, pausedSource, s.saveLocked()
+		}
+	}
+	return "", false, errors.New("目录不存在")
 }
 
 func (s *Store) ArticleByID(kind, id int) (Article, bool) {
@@ -1976,6 +2115,34 @@ func (s *Store) CrawlSourceByID(id int) (CrawlSource, bool) {
 	return CrawlSource{}, false
 }
 
+func (s *Store) CrawlSourceByName(name string) (CrawlSource, bool) {
+	name = strings.TrimSpace(name)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, src := range s.data.CrawlSources {
+		if src.Name == name {
+			return src, true
+		}
+	}
+	return CrawlSource{}, false
+}
+
+func (s *Store) UpdateCrawlSourceIconURL(id int, iconURL string) error {
+	iconURL = strings.TrimSpace(iconURL)
+	if !isValidManagedIconURL(iconURL) {
+		return errors.New("图标地址无效")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.CrawlSources {
+		if s.data.CrawlSources[i].ID == id {
+			s.data.CrawlSources[i].IconURL = iconURL
+			return s.saveLocked()
+		}
+	}
+	return errors.New("资源抓取信源不存在")
+}
+
 func (s *Store) CrawlLogs() []CrawlLog {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1997,6 +2164,10 @@ func (s *Store) SaveCrawlSource(src CrawlSource) (CrawlSource, error) {
 	src.JSONTitleField = strings.TrimSpace(src.JSONTitleField)
 	src.JSONLinkField = strings.TrimSpace(src.JSONLinkField)
 	src.JSONSummaryField = strings.TrimSpace(src.JSONSummaryField)
+	src.IconURL = strings.TrimSpace(src.IconURL)
+	if !isValidManagedIconURL(src.IconURL) {
+		src.IconURL = ""
+	}
 
 	if src.Name == "" {
 		return CrawlSource{}, errors.New("资源站点名称不能为空")
@@ -2301,66 +2472,54 @@ func (s *Store) DynamicArticleSources() []ArticleSourceNav {
 	defer s.mu.RUnlock()
 
 	fixed := map[string]bool{
-		"爱Q生活网": true,
-		"小刀娱乐网": true,
-		"QQ业务乐园": true,
-		"QQ技术网":  true,
-		"QQ资源网":  true,
-		"技术导航":   true,
-		"活动资讯网":  true,
-		"新鲜趣事":   true,
+		"技术导航":  true,
+		"活动资讯网": true,
+		"新鲜趣事":  true,
 	}
 
 	counts := make(map[string]int)
-	order := make([]string, 0)
+	for _, art := range s.data.Articles {
+		if art.SourceName != "" {
+			counts[art.SourceName]++
+		}
+	}
+
+	out := make([]ArticleSourceNav, 0, len(s.data.ResourceChannels)+len(s.data.CrawlSources))
 	seen := make(map[string]bool)
 
-	modeByName := make(map[string]string)
 	for _, ch := range s.data.ResourceChannels {
-		if ch.Scope == "article" && ch.Name != "" && !fixed[ch.Name] {
-			modeByName[ch.Name] = ch.Mode
-			if !seen[ch.Name] {
-				seen[ch.Name] = true
-				order = append(order, ch.Name)
-			}
+		if ch.Scope == "article" && ch.Name != "" && !fixed[ch.Name] && !seen[ch.Name] {
+			seen[ch.Name] = true
+			out = append(out, ArticleSourceNav{
+				Name:    ch.Name,
+				Mode:    ch.Mode,
+				Count:   counts[ch.Name],
+				IconURL: fmt.Sprintf("/channel-favicon/%d", ch.ID),
+			})
 		}
 	}
 	for _, src := range s.data.CrawlSources {
 		if src.Enabled && src.Name != "" && !fixed[src.Name] && !seen[src.Name] {
 			seen[src.Name] = true
-			modeByName[src.Name] = "third_party"
-			order = append(order, src.Name)
+			out = append(out, ArticleSourceNav{
+				Name:    src.Name,
+				Mode:    "third_party",
+				Count:   counts[src.Name],
+				IconURL: fmt.Sprintf("/crawler-favicon/%d", src.ID),
+			})
 		}
-	}
-	for _, art := range s.data.Articles {
-		if art.SourceName != "" && !fixed[art.SourceName] {
-			counts[art.SourceName]++
-			if !seen[art.SourceName] {
-				seen[art.SourceName] = true
-				if art.ExternalURL != "" || art.AutoCrawled {
-					modeByName[art.SourceName] = "third_party"
-				} else {
-					modeByName[art.SourceName] = "local"
-				}
-				order = append(order, art.SourceName)
-			}
-		}
-	}
-	sort.Strings(order)
-
-	out := make([]ArticleSourceNav, 0, len(order))
-	for _, name := range order {
-		m := modeByName[name]
-		if m == "" {
-			m = "third_party"
-		}
-		out = append(out, ArticleSourceNav{
-			Name:  name,
-			Mode:  m,
-			Count: counts[name],
-		})
 	}
 	return out
+}
+
+func defaultResourceChannels() []ResourceChannel {
+	return []ResourceChannel{
+		{ID: 1, Name: "爱Q生活网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.iqnew.com/", IconURL: "/favicon/3"},
+		{ID: 2, Name: "小刀娱乐网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.x6d.com/", IconURL: "/favicon/8"},
+		{ID: 3, Name: "QQ业务乐园", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqyewu.com/", IconURL: "/favicon/12"},
+		{ID: 4, Name: "QQ技术网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqjishu.com/", IconURL: "/favicon/4"},
+		{ID: 5, Name: "QQ资源网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqziyuan.com/", IconURL: "/favicon/5"},
+	}
 }
 
 func defaultCrawlSources() []CrawlSource {
@@ -2765,7 +2924,7 @@ func mkSite(id, catID int, name, urlStr, desc, section, iconText, iconBg string,
 		IconBg:       iconBg,
 		Rating:       5,
 		Language:     "简体中文",
-		QQ:           "6595504",
+		QQ:           defaultContactInfo,
 		AddedAt:      "2026年08月31日",
 		TodayClicks:  today,
 		MonthClicks:  month,
@@ -2783,7 +2942,7 @@ func defaultSeedData() StoreData {
 		SiteTitle:        "技术导航站 - 学习技术,就来技术导航站！",
 		Description:      "国内首屈一指的技术教程、活动导航分类平台，本站累计收录数千优质站点，一站式查阅全面权威的技术文章、实用工具与干货教程。",
 		Keywords:         "技术导航,导航站,技术导航站,QQ技术网,实用工具,AIGC导航,站长工具",
-		ContactQQ:        "6595504",
+		ContactQQ:        defaultContactInfo,
 		ICP:              "苏ICP备88888号",
 		Copyright:        "技术导航 @All rights Reserved",
 		FooterDisclaimer: "本站收录的网站若侵害到您的利益，请联系我们删除处理",
@@ -2799,19 +2958,20 @@ func defaultSeedData() StoreData {
 		Pages: SinglePageConfig{
 			BannerText: "AI时代引领行业未来",
 			AboutHTML:  `<p>技术导航站致力于为开发者、站长与互联网效率爱好者提供纯净、可靠、即搜即达的网址导航服务。</p><p>站点涵盖资源、权益、个性、导航、下载、新闻、论坛、设计、AIGC、直播、学习、游戏、购物、IDC、站长、影视、小说、动漫、音乐与其他共 20 个大类，并内置常用站长及效率在线工具。</p><p>欢迎优质站点通过「申请收录」提交审核，共同维护清爽高效的互联网索引环境。</p>`,
-			AdHTML:     `<p>技术导航站长期聚焦技术教程、站长工具与效率资源导航，支持首页品牌展示与精准流量推荐合作。</p><table class="ad-price-table"><thead><tr><th>展示位置</th><th>规格说明</th><th>月度参考价</th></tr></thead><tbody><tr><td>首页头部横幅位</td><td>三列通栏图片展示，支持跳转统计</td><td>500 元/月</td></tr><tr><td>首页第一推荐区（1-2排）</td><td>含图标、站名与两行简介（10席）</td><td>400 元/月</td></tr><tr><td>首页精选区（3-5排）</td><td>独立灰底卡片推荐（15席）</td><td>300 元/月</td></tr><tr><td>分类目录置顶位</td><td>对应分类顶部优先展示</td><td>200 元/月</td></tr></tbody></table><p>商务洽谈请联系站长 QQ：<strong>6595504</strong>（请注明来意与目标站点域名）。</p>`,
+			AdHTML:     `<p>技术导航站长期聚焦技术教程、站长工具与效率资源导航，支持首页品牌展示与精准流量推荐合作。</p><table class="ad-price-table"><thead><tr><th>展示位置</th><th>规格说明</th><th>月度参考价</th></tr></thead><tbody><tr><td>首页头部横幅位</td><td>三列通栏图片展示，支持跳转统计</td><td>500 元/月</td></tr><tr><td>首页第一推荐区（1-2排）</td><td>含图标、站名与两行简介（10席）</td><td>400 元/月</td></tr><tr><td>首页精选区（3-5排）</td><td>独立灰底卡片推荐（15席）</td><td>300 元/月</td></tr><tr><td>分类目录置顶位</td><td>对应分类顶部优先展示</td><td>200 元/月</td></tr></tbody></table><p>商务洽谈请联系站长：<strong>` + defaultContactInfo + `</strong>（请注明来意与目标站点域名）。</p>`,
 			RulesTitle: "收录条件：",
-			RulesHTML:  `<p>1、百度权重1以上，日流量300IP以上</p><p>2、正规网站，不违反法律的</p><p>3、已将导航站(www.daohangzhan.com)添加友链的</p><p>4、不能是新网站，网站内容也不能不完善</p>`,
+			RulesHTML:  `<p>1、百度权重1以上，日流量300IP以上</p><p>2、正规网站，不违反法律的</p><p>3、已将导航站(` + defaultSiteHost + `)添加友链的</p><p>4、不能是新网站，网站内容也不能不完善</p>`,
 		},
 		GoldSpotLabel:      "黄金推荐位",
 		GoldSpotActionText: "我也想出现在这里",
 		GoldSpotActionURL:  "/send.html",
 		HomeBanners: []HomeBanner{
 			{LinkURL: "/go/4", Title: "QQ技术网", SubTitle: "WWW.QQJISHU.COM", Tag: "十年老站 · 每日更新免费活动资源线报", Style: "blue", NewTab: true},
-			{LinkURL: "/ad.html", Title: "优质广告位，诚邀投放", SubTitle: "WWW.DAOHANGZHAN.COM", Style: "center", NewTab: false},
+			{LinkURL: "/ad.html", Title: "优质广告位，诚邀投放", SubTitle: strings.ToUpper(defaultSiteHost), Style: "center", NewTab: false},
 			{LinkURL: "/go/5", Title: "QQ资源网", SubTitle: "WWW.QQZIYUAN.COM", Tag: "正式回归 · 每日更新免费活动资源线报", Style: "red", NewTab: true},
 		},
 		SitemapIntervalMin: 60,
+		SitemapBaseURL:     defaultSiteBaseURL,
 		AdminUser:          "admin",
 		AdminSalt:          defaultSalt,
 		AdminPassSHA:       defaultHash,
@@ -3099,15 +3259,18 @@ func defaultSeedData() StoreData {
 	}
 
 	return StoreData{
-		Settings:     settings,
+		SchemaVersion:       currentSchemaVersion,
+		Settings:            settings,
 		Categories:   categories,
 		Sites:        sites,
 		Softwares:    softwares,
 		Articles:     articles,
 		Tools:        tools,
-		FriendLinks:  friendLinks,
-		CrawlSources: defaultCrawlSources(),
-		BaseToday:    34,
+		FriendLinks:         friendLinks,
+		CrawlSources:        defaultCrawlSources(),
+		ResourceChannels:    defaultResourceChannels(),
+		ChannelsInitialized: true,
+		BaseToday:           34,
 		BaseMonth:    2350,
 		BaseTotal:    0,
 	}

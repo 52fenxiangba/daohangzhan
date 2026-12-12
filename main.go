@@ -354,6 +354,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /api/client-ip", a.handleAPIClientIP)
 	mux.HandleFunc("GET /favicon/{id}", a.handleSiteFavicon)
 	mux.HandleFunc("GET /tool-favicon/{id}", a.handleToolFavicon)
+	mux.HandleFunc("GET /channel-favicon/{id}", a.handleChannelFavicon)
+	mux.HandleFunc("GET /crawler-favicon/{id}", a.handleCrawlerFavicon)
 	mux.HandleFunc("GET /favicon-cache/{file}", a.handleFaviconCache)
 	mux.HandleFunc("GET /media/{file}", a.handleMediaCache)
 
@@ -411,7 +413,7 @@ func canonicalURL(r *http.Request) string {
 	}
 	host := r.Host
 	if host == "" {
-		host = "127.0.0.1:8080"
+		host = defaultSiteHost
 	}
 	return scheme + "://" + host + r.URL.Path
 }
@@ -1063,9 +1065,9 @@ func (a *App) handleRobots(w http.ResponseWriter, r *http.Request) {
 	}
 	host := r.Host
 	if host == "" {
-		host = "127.0.0.1:8080"
+		host = defaultSiteHost
 	}
-	body := fmt.Sprintf("User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /favicon/\nDisallow: /tool-favicon/\nDisallow: /favicon-cache/\nDisallow: /go/\nDisallow: /captcha\nSitemap: %s://%s/sitemap.xml\n", scheme, host)
+	body := fmt.Sprintf("User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /favicon/\nDisallow: /tool-favicon/\nDisallow: /channel-favicon/\nDisallow: /crawler-favicon/\nDisallow: /favicon-cache/\nDisallow: /go/\nDisallow: /captcha\nSitemap: %s://%s/sitemap.xml\n", scheme, host)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(body))
 }

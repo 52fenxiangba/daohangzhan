@@ -142,7 +142,7 @@
             <option value="pink" {{if .EditSite}}{{if eq .EditSite.Highlight "pink"}}selected{{end}}{{end}}>粉红</option>
           </select>
         </label>
-        <label>站长 QQ<input type="text" name="qq" value="{{if .EditSite}}{{.EditSite.QQ}}{{else}}6595504{{end}}"></label>
+        <label>联系方式 / 邮箱<input type="text" name="qq" value="{{if .EditSite}}{{.EditSite.QQ}}{{else}}{{.Settings.ContactQQ}}{{end}}"></label>
         <input type="hidden" name="clicks_set" value="1">
         <label>初始/今日点击量<input type="number" name="today_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TodayClicks}}{{else}}1{{end}}"></label>
         <label>初始/本月点击量<input type="number" name="month_clicks" min="0" value="{{if .EditSite}}{{.EditSite.MonthClicks}}{{else}}1{{end}}"></label>
@@ -432,28 +432,41 @@
 
     {{else if eq .Section "content"}}
     <section class="adm-panel">
-      <h2>站内目录 / 第三方目录管理 ({{len .ResourceChannels}})</h2>
+      <div class="adm-panel-head">
+        <h2>{{if .EditChannel}}编辑目录：{{.EditChannel.Name}}{{else}}站内目录 / 第三方目录管理 ({{len .ResourceChannels}}){{end}}</h2>
+        {{if .EditChannel}}<a href="{{$.AdminBase}}/content" class="adm-btn adm-btn-ghost">取消编辑</a>{{end}}
+      </div>
       <form method="post" action="{{$.AdminBase}}/channels/save" class="adm-form-grid">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <label>目录名称 *<input type="text" name="name" placeholder="如：站内专题 / 开源周报 / 效率软件" required></label>
+        <input type="hidden" name="id" value="{{if .EditChannel}}{{.EditChannel.ID}}{{else}}0{{end}}">
+        <label>目录名称 *<input type="text" name="name" value="{{if .EditChannel}}{{.EditChannel.Name}}{{end}}" placeholder="如：站内专题 / 开源周报 / 效率软件" required></label>
         <label>所属栏目
           <select name="scope">
-            <option value="article">文章资源目录</option>
-            <option value="software">实用软件目录</option>
+            <option value="article" {{if .EditChannel}}{{if eq .EditChannel.Scope "article"}}selected{{end}}{{end}}>文章资源目录</option>
+            <option value="software" {{if .EditChannel}}{{if eq .EditChannel.Scope "software"}}selected{{end}}{{end}}>实用软件目录</option>
           </select>
         </label>
         <label>来源模式
           <select name="mode">
-            <option value="local">站内目录（原创/本地内容）</option>
-            <option value="third_party">第三方目录（可填采集网址）</option>
+            <option value="local" {{if .EditChannel}}{{if eq .EditChannel.Mode "local"}}selected{{end}}{{end}}>站内目录（原创/本地内容）</option>
+            <option value="third_party" {{if .EditChannel}}{{if eq .EditChannel.Mode "third_party"}}selected{{end}}{{end}}>第三方目录（可填采集网址）</option>
           </select>
         </label>
-        <label>徽标文字<input type="text" name="badge" placeholder="留空默认同目录名"></label>
-        <label class="adm-span-2">第三方采集 URL（选填：第三方文章目录填写后自动加入抓取监控）
-          <input type="url" name="source_url" placeholder="https://example.com/feed.xml">
+        <label>徽标文字<input type="text" name="badge" value="{{if .EditChannel}}{{.EditChannel.Badge}}{{end}}" placeholder="留空默认同目录名"></label>
+        <label class="adm-span-2">第三方采集 / 来源 URL（选填：填写后支持自动获取目录 ICO，新建第三方文章目录会自动加入抓取监控）
+          <input type="url" name="source_url" id="channelUrlInput" value="{{if .EditChannel}}{{.EditChannel.SourceURL}}{{end}}" placeholder="https://example.com/feed.xml">
         </label>
+        <div class="adm-span-2 adm-ico-field">
+          <span>目录平台 ICO 图标（留空自动抓取，或点击右侧实时获取并缓存）</span>
+          <div class="adm-ico-row">
+            <img id="channelIconPreview" src="{{if .EditChannel}}/channel-favicon/{{.EditChannel.ID}}{{else}}data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='6' fill='%23e2e8f0'/%3E%3C/svg%3E{{end}}" alt="目录图标预览" class="adm-site-ico-preview">
+            <input type="text" id="channelIconUrlInput" name="icon_url" value="{{if .EditChannel}}{{.EditChannel.IconURL}}{{end}}" placeholder="留空自动探测目标站 ICO，也可填 /favicon-cache/... 或图片 URL">
+            <button type="button" id="fetchChannelIcoBtn" class="adm-btn adm-btn-ghost">自动获取平台 ICO</button>
+          </div>
+          <small id="fetchChannelIcoHint" class="adm-ico-hint"></small>
+        </div>
         <div class="adm-form-actions">
-          <button type="submit" class="adm-btn adm-btn-primary">添加目录</button>
+          <button type="submit" class="adm-btn adm-btn-primary">{{if .EditChannel}}保存目录修改{{else}}添加目录{{end}}</button>
         </div>
       </form>
       {{if .ResourceChannels}}
@@ -463,11 +476,24 @@
           {{range .ResourceChannels}}
           <tr>
             <td>#{{.ID}}</td>
-            <td><strong>{{.Name}}</strong> <span class="sec-tag">{{.Badge}}</span></td>
+            <td>
+              <div class="adm-site-cell">
+                <img src="/channel-favicon/{{.ID}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy">
+                <div><strong>{{.Name}}</strong> <span class="sec-tag">{{.Badge}}</span></div>
+              </div>
+            </td>
             <td>{{if eq .Scope "software"}}实用软件{{else}}文章资源{{end}}</td>
             <td>{{if eq .Mode "third_party"}}<span class="status-pill st-wait">第三方目录</span>{{else}}<span class="status-pill st-ok">站内目录</span>{{end}}</td>
             <td class="adm-mono adm-url-sub">{{if .SourceURL}}{{.SourceURL}}{{else}}-{{end}}</td>
-            <td>
+            <td class="adm-ops">
+              <a href="{{$.AdminBase}}/content?edit_ch={{.ID}}" class="adm-btn-xs">编辑</a>
+              {{if .SourceURL}}
+              <form method="post" action="{{$.AdminBase}}/channels/refresh-icon" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <button type="submit" class="adm-btn-xs">抓ICO</button>
+              </form>
+              {{end}}
               <form method="post" action="{{$.AdminBase}}/channels/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
@@ -783,6 +809,10 @@
         <h2>{{if .EditSource}}编辑资源抓取站点 #{{.EditSource.ID}}{{else}}添加资源抓取站点（AIHOT 监控模式）{{end}}</h2>
         <div class="adm-inline-actions">
           {{if .EditSource}}<a href="{{$.AdminBase}}/crawler" class="adm-btn">取消编辑</a>{{end}}
+          <form method="post" action="{{$.AdminBase}}/crawler/sources/warmup-icons" class="adm-inline-form">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <button type="submit" class="adm-btn">批量获取信源 ICO</button>
+          </form>
           <form method="post" action="{{$.AdminBase}}/crawler/run-all" class="adm-inline-form">
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <button type="submit" class="adm-btn adm-btn-primary">一键抓取全部启用信源</button>
@@ -817,6 +847,16 @@
         <label class="adm-span-2">抓取地址 URL (支持 RSS/Atom/网页/JSON API) *
           <input type="url" name="url" id="crawlUrlInput" value="{{if .EditSource}}{{.EditSource.URL}}{{end}}" placeholder="https://example.com/feed.xml" required>
         </label>
+
+        <div class="adm-span-2 adm-ico-field">
+          <span>资源站平台 ICO 图标（支持从抓取地址自动回退主站探测并缓存）</span>
+          <div class="adm-ico-row">
+            <img id="crawlIconPreview" src="{{if .EditSource}}/crawler-favicon/{{.EditSource.ID}}{{else}}data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Crect width='32' height='32' rx='6' fill='%23e2e8f0'/%3E%3C/svg%3E{{end}}" alt="信源图标预览" class="adm-site-ico-preview">
+            <input type="text" id="crawlIconUrlInput" name="icon_url" value="{{if .EditSource}}{{.EditSource.IconURL}}{{end}}" placeholder="留空自动获取主站 ICO，也可填 /favicon-cache/... 或图片 URL">
+            <button type="button" id="fetchCrawlIcoBtn" class="adm-btn adm-btn-ghost">自动获取平台 ICO</button>
+          </div>
+          <small id="fetchCrawlIcoHint" class="adm-ico-hint"></small>
+        </div>
 
         <label>文章标签徽标
           <input type="text" name="badge" value="{{if .EditSource}}{{.EditSource.Badge}}{{else}}第三方{{end}}" placeholder="如：技术周刊 / AIHOT / 第三方">
@@ -902,8 +942,13 @@
           <tr>
             <td>#{{.ID}}</td>
             <td>
-              <strong>{{.Name}}</strong> <span class="sec-tag">{{.Badge}}</span>
-              <div class="adm-mono adm-url-sub">{{.URL}}</div>
+              <div class="adm-site-cell">
+                <img src="/crawler-favicon/{{.ID}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy">
+                <div>
+                  <strong>{{.Name}}</strong> <span class="sec-tag">{{.Badge}}</span>
+                  <div class="adm-mono adm-url-sub">{{.URL}}</div>
+                </div>
+              </div>
               {{if or .IncludeKeywords .ExcludeKeywords}}
               <div class="adm-kw-sub">{{if .IncludeKeywords}}含: {{.IncludeKeywords}} {{end}}{{if .ExcludeKeywords}}排: {{.ExcludeKeywords}}{{end}}</div>
               {{end}}
@@ -940,6 +985,11 @@
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
                   <button type="submit" class="adm-btn-xs">{{if .Enabled}}暂停{{else}}启用{{end}}</button>
+                </form>
+                <form method="post" action="{{$.AdminBase}}/crawler/sources/refresh-icon" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <button type="submit" class="adm-btn-xs">抓ICO</button>
                 </form>
                 <a href="{{$.AdminBase}}/crawler?edit={{.ID}}" class="adm-btn-xs">编辑</a>
                 <form method="post" action="{{$.AdminBase}}/crawler/sources/delete" class="adm-inline-form">
@@ -1092,7 +1142,7 @@
           <label>网站标题 (title)<input type="text" name="site_title" value="{{.Settings.SiteTitle}}" required></label>
           <label>Meta 关键词 (keywords)<input type="text" name="keywords" value="{{.Settings.Keywords}}"></label>
           <label>Meta 描述 (description)<textarea name="description" rows="3">{{.Settings.Description}}</textarea></label>
-          <label>站长联系 QQ<input type="text" name="contact_qq" value="{{.Settings.ContactQQ}}"></label>
+          <label>站长联系方式 / 邮箱<input type="text" name="contact_qq" value="{{.Settings.ContactQQ}}"></label>
           <input type="hidden" name="copyright" value="{{.Settings.Copyright}}">
           <input type="hidden" name="icp" value="{{.Settings.ICP}}">
           <button type="submit" class="adm-btn adm-btn-primary">保存 SEO 配置</button>
@@ -1209,7 +1259,7 @@
         <label>自动更新周期（分钟，最小 5 分钟）
           <input type="number" name="sitemap_interval_min" min="5" max="10080" value="{{.SitemapInfo.IntervalMin}}" required>
         </label>
-        <label class="adm-span-2">线上规范主域名（选填，例如 https://www.daohangzhan.com；留空自动识别请求域名）
+        <label class="adm-span-2">线上规范主域名（选填，例如 https://daohang.52fxb.com；留空自动识别请求域名）
           <input type="url" name="sitemap_base_url" value="{{.SitemapInfo.BaseURL}}" placeholder="https://www.yourdomain.com">
         </label>
         <div class="adm-form-actions">
@@ -1222,57 +1272,63 @@
 
   <script>
   (function () {
-    var btn = document.getElementById("fetchIcoBtn");
-    if (!btn) return;
-    var urlInput = document.getElementById("siteUrlInput");
-    var iconInput = document.getElementById("siteIconUrlInput");
-    var preview = document.getElementById("siteIconPreview");
-    var hint = document.getElementById("fetchIcoHint");
-    var form = btn.closest("form");
-    var csrf = form ? form.querySelector('input[name="csrf_token"]').value : "";
+    function bindFetchIcoButton(btnId, urlInputId, iconInputId, previewId, hintId) {
+      var btn = document.getElementById(btnId);
+      if (!btn) return;
+      var urlInput = document.getElementById(urlInputId);
+      var iconInput = document.getElementById(iconInputId);
+      var preview = document.getElementById(previewId);
+      var hint = document.getElementById(hintId);
+      var form = btn.closest("form");
+      var csrf = form ? form.querySelector('input[name="csrf_token"]').value : "";
 
-    btn.addEventListener("click", function () {
-      var target = (urlInput.value || "").trim();
-      if (!target) {
-        hint.textContent = "请先填写站点网址";
-        hint.style.color = "#dc2626";
-        return;
-      }
-      btn.disabled = true;
-      btn.textContent = "抓取中...";
-      hint.textContent = "正在探测目标平台 /favicon.ico 与页面图标...";
-      hint.style.color = "#64748b";
-
-      var body = new URLSearchParams();
-      body.set("csrf_token", csrf);
-      body.set("url", target);
-
-      fetch((document.body.getAttribute("data-admin-base") || "/admin") + "/api/fetch-favicon", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: body.toString()
-      })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          if (d.ok) {
-            iconInput.value = d.icon_url;
-            preview.src = d.icon_url + "?t=" + Date.now();
-            hint.textContent = "获取成功（来源：" + d.source + "）";
-            hint.style.color = "#059669";
-          } else {
-            hint.textContent = "获取失败：" + (d.error || "未知错误");
-            hint.style.color = "#dc2626";
-          }
-        })
-        .catch(function () {
-          hint.textContent = "请求异常，请检查网络";
+      btn.addEventListener("click", function () {
+        var target = (urlInput && urlInput.value ? urlInput.value : "").trim();
+        if (!target) {
+          hint.textContent = "请先填写目标网址";
           hint.style.color = "#dc2626";
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = "抓取中...";
+        hint.textContent = "正在探测目标平台 /favicon.ico 与页面图标...";
+        hint.style.color = "#64748b";
+
+        var body = new URLSearchParams();
+        body.set("csrf_token", csrf);
+        body.set("url", target);
+
+        fetch((document.body.getAttribute("data-admin-base") || "/admin") + "/api/fetch-favicon", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body.toString()
         })
-        .finally(function () {
-          btn.disabled = false;
-          btn.textContent = "自动获取平台 ICO";
-        });
-    });
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d.ok) {
+              iconInput.value = d.icon_url;
+              preview.src = d.icon_url + "?t=" + Date.now();
+              hint.textContent = "获取成功（来源：" + d.source + "）";
+              hint.style.color = "#059669";
+            } else {
+              hint.textContent = "获取失败：" + (d.error || "未知错误");
+              hint.style.color = "#dc2626";
+            }
+          })
+          .catch(function () {
+            hint.textContent = "请求异常，请检查网络";
+            hint.style.color = "#dc2626";
+          })
+          .finally(function () {
+            btn.disabled = false;
+            btn.textContent = "自动获取平台 ICO";
+          });
+      });
+    }
+
+    bindFetchIcoButton("fetchIcoBtn", "siteUrlInput", "siteIconUrlInput", "siteIconPreview", "fetchIcoHint");
+    bindFetchIcoButton("fetchChannelIcoBtn", "channelUrlInput", "channelIconUrlInput", "channelIconPreview", "fetchChannelIcoHint");
+    bindFetchIcoButton("fetchCrawlIcoBtn", "crawlUrlInput", "crawlIconUrlInput", "crawlIconPreview", "fetchCrawlIcoHint");
   })();
   (function () {
     var form = document.getElementById("crawlerSourceForm");

@@ -105,6 +105,22 @@ const deployDoc = `# 技术导航站 · 宝塔 Linux 面板部署指南
 - **编码转换支持**：Linux 下抓取 GBK/GB18030 资源站依赖系统 iconv（主流 CentOS/Ubuntu/Debian 均已自带）。
 `
 
+const upgradeDoc = `# 技术导航站 · 增量升级包说明（不覆盖服务器数据）
+
+本压缩包为【修复/增量升级包】，**仅包含全新编译的 Linux 主程序 daohangzhan**，
+不包含 data/store.json、data/favicons/、data/media/、start.sh 或 nginx-bt.conf。
+
+## 安全升级步骤（宝塔面板）
+1. 在宝塔面板「网站 -> Go项目」或 Supervisor 中 **停止** 当前运行中的 daohangzhan 服务。
+2. 打开项目目录（例如 /www/wwwroot/daohangzhan），上传本压缩包并解压，**仅覆盖 daohangzhan 主程序文件**。
+3. 确认可执行权限：chmod +x /www/wwwroot/daohangzhan/daohangzhan
+4. 重新 **启动** 服务即可。
+
+## 数据保护说明
+- 服务器上已新增或修改的站点、分类、文章目录、资源抓取源、单页、广告位、R2 配置与后台密码 **100% 自动保留**。
+- 新版本启动时仅对缺失的新字段做无损补齐，绝不会覆盖或复活您已删除的旧条目。
+`
+
 type archiveEntry struct {
 	Name string
 	Mode int64
@@ -117,7 +133,13 @@ func main() {
 	arm64Path := flag.String("arm64", "", "linux/arm64 二进制路径")
 	outDir := flag.String("out", "dist", "输出目录")
 	version := flag.String("version", "v1.0.0", "发布版本号")
+	mode := flag.String("mode", "both", "打包模式: upgrade(仅主程序增量包) | full(含data完整包) | both")
 	flag.Parse()
+
+	packMode := strings.ToLower(strings.TrimSpace(*mode))
+	if packMode != "upgrade" && packMode != "full" && packMode != "both" {
+		panic("无效的 -mode 参数，仅支持 upgrade | full | both")
+	}
 
 	ver := strings.TrimSpace(*version)
 	if ver == "" {
@@ -133,10 +155,6 @@ func main() {
 		panic(err)
 	}
 
-	sharedEntries, err := collectSharedEntries(*rootDir)
-	if err != nil {
-		panic(err)
-	}
 	amdBin, err := os.ReadFile(*amd64Path)
 	if err != nil {
 		panic(err)
@@ -146,35 +164,73 @@ func main() {
 		panic(err)
 	}
 
-	amdEntries := append([]archiveEntry{{Name: "daohangzhan", Mode: 0o755, Data: amdBin}}, sharedEntries...)
-	armEntries := append([]archiveEntry{{Name: "daohangzhan", Mode: 0o755, Data: armBin}}, sharedEntries...)
-
 	prefix := "daohangzhan-" + ver
-	amdZip := filepath.Join(*outDir, prefix+"-bt-linux-amd64.zip")
-	amdTar := filepath.Join(*outDir, prefix+"-bt-linux-amd64.tar.gz")
-	armTar := filepath.Join(*outDir, prefix+"-bt-linux-arm64.tar.gz")
+	var produced []string
 
-	if err := writeZip(amdZip, amdEntries); err != nil {
-		panic(err)
-	}
-	if err := writeTarGz(amdTar, amdEntries); err != nil {
-		panic(err)
-	}
-	if err := writeTarGz(armTar, armEntries); err != nil {
-		panic(err)
+	if packMode == "upgrade" || packMode == "both" {
+		upNote := archiveEntry{Name: "升级说明-不覆盖数据.txt", Mode: 0o644, Data: []byte(strings.ReplaceAll(upgradeDoc, "\r\n", "\n"))}
+		upAmdEntries := []archiveEntry{{Name: "daohangzhan", Mode: 0o755, Data: amdBin}, upNote}
+		upArmEntries := []archiveEntry{{Name: "daohangzhan", Mode: 0o755, Data: armBin}, upNote}
+
+		upAmdZip := filepath.Join(*outDir, prefix+"-upgrade-linux-amd64.zip")
+		upAmdTar := filepath.Join(*outDir, prefix+"-upgrade-linux-amd64.tar.gz")
+		upArmTar := filepath.Join(*outDir, prefix+"-upgrade-linux-arm64.tar.gz")
+
+		if err := writeZip(upAmdZip, upAmdEntries); err != nil {
+			panic(err)
+		}
+		if err := writeTarGz(upAmdTar, upAmdEntries); err != nil {
+			panic(err)
+		}
+		if err := writeTarGz(upArmTar, upArmEntries); err != nil {
+			panic(err)
+		}
+		if err := verifyZip(upAmdZip, 0x3e, true); err != nil {
+			panic(err)
+		}
+		if err := verifyTarGz(upAmdTar, 0x3e, true); err != nil {
+			panic(err)
+		}
+		if err := verifyTarGz(upArmTar, 0xb7, true); err != nil {
+			panic(err)
+		}
+		produced = append(produced, upAmdZip, upAmdTar, upArmTar)
 	}
 
-	if err := verifyZip(amdZip, 0x3e); err != nil {
-		panic(err)
-	}
-	if err := verifyTarGz(amdTar, 0x3e); err != nil {
-		panic(err)
-	}
-	if err := verifyTarGz(armTar, 0xb7); err != nil {
-		panic(err)
+	if packMode == "full" || packMode == "both" {
+		sharedEntries, err := collectSharedEntries(*rootDir)
+		if err != nil {
+			panic(err)
+		}
+		amdEntries := append([]archiveEntry{{Name: "daohangzhan", Mode: 0o755, Data: amdBin}}, sharedEntries...)
+		armEntries := append([]archiveEntry{{Name: "daohangzhan", Mode: 0o755, Data: armBin}}, sharedEntries...)
+
+		amdZip := filepath.Join(*outDir, prefix+"-bt-linux-amd64.zip")
+		amdTar := filepath.Join(*outDir, prefix+"-bt-linux-amd64.tar.gz")
+		armTar := filepath.Join(*outDir, prefix+"-bt-linux-arm64.tar.gz")
+
+		if err := writeZip(amdZip, amdEntries); err != nil {
+			panic(err)
+		}
+		if err := writeTarGz(amdTar, amdEntries); err != nil {
+			panic(err)
+		}
+		if err := writeTarGz(armTar, armEntries); err != nil {
+			panic(err)
+		}
+		if err := verifyZip(amdZip, 0x3e, false); err != nil {
+			panic(err)
+		}
+		if err := verifyTarGz(amdTar, 0x3e, false); err != nil {
+			panic(err)
+		}
+		if err := verifyTarGz(armTar, 0xb7, false); err != nil {
+			panic(err)
+		}
+		produced = append(produced, amdZip, amdTar, armTar)
 	}
 
-	for _, p := range []string{amdZip, amdTar, armTar} {
+	for _, p := range produced {
 		fi, _ := os.Stat(p)
 		fmt.Printf("OK %s (%d bytes)\n", p, fi.Size())
 	}
@@ -327,7 +383,7 @@ func verifyELFAndCommon(name string, data []byte, wantMachine uint16) error {
 	return nil
 }
 
-func verifyZip(zipPath string, wantMachine uint16) error {
+func verifyZip(zipPath string, wantMachine uint16, upgradeOnly bool) error {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return err
@@ -336,6 +392,9 @@ func verifyZip(zipPath string, wantMachine uint16) error {
 
 	var gotBin, gotStart bool
 	for _, f := range zr.File {
+		if upgradeOnly && (strings.HasPrefix(f.Name, "data/") || f.Name == "start.sh" || f.Name == "nginx-bt.conf") {
+			return fmt.Errorf("%s 增量升级包禁止包含会覆盖服务器的文件: %s", zipPath, f.Name)
+		}
 		rc, err := f.Open()
 		if err != nil {
 			return err
@@ -369,13 +428,13 @@ func verifyZip(zipPath string, wantMachine uint16) error {
 			}
 		}
 	}
-	if !gotBin || !gotStart {
+	if !gotBin || (!upgradeOnly && !gotStart) {
 		return fmt.Errorf("%s 缺少关键文件 bin=%v start=%v", zipPath, gotBin, gotStart)
 	}
 	return nil
 }
 
-func verifyTarGz(tgzPath string, wantMachine uint16) error {
+func verifyTarGz(tgzPath string, wantMachine uint16, upgradeOnly bool) error {
 	f, err := os.Open(tgzPath)
 	if err != nil {
 		return err
@@ -399,6 +458,9 @@ func verifyTarGz(tgzPath string, wantMachine uint16) error {
 		}
 		if hdr.Typeflag != tar.TypeReg {
 			continue
+		}
+		if upgradeOnly && (strings.HasPrefix(hdr.Name, "data/") || hdr.Name == "start.sh" || hdr.Name == "nginx-bt.conf") {
+			return fmt.Errorf("%s 增量升级包禁止包含会覆盖服务器的文件: %s", tgzPath, hdr.Name)
 		}
 		data, err := io.ReadAll(tr)
 		if err != nil {
@@ -428,7 +490,7 @@ func verifyTarGz(tgzPath string, wantMachine uint16) error {
 			}
 		}
 	}
-	if !gotBin || !gotStart {
+	if !gotBin || (!upgradeOnly && !gotStart) {
 		return fmt.Errorf("%s 缺少关键文件 bin=%v start=%v", tgzPath, gotBin, gotStart)
 	}
 	return nil

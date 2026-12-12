@@ -1548,3 +1548,192 @@ func TestHomeUpdateInternalLinksAndManualClickSorting(t *testing.T) {
 		t.Fatalf("分类拖拽重排未生效: code=%d", recCatReorder.Code)
 	}
 }
+
+func TestChannelsEditDeleteCrawlerFaviconAndNonDestructiveUpgrade(t *testing.T) {
+	app, store, handler := newTestApp(t)
+	app.favicon.allowPrivateIP = true
+
+	// 1. 默认已将 5 个内置目录迁移至后台管理，且默认联系方式/域名正确
+	chs := store.ResourceChannels()
+	if len(chs) < 5 {
+		t.Fatalf("默认内置目录数量不足 5: got=%d", len(chs))
+	}
+	if store.Settings().ContactQQ != "52fenxiangba@gamil.com" || store.Settings().SitemapBaseURL != "https://daohang.52fxb.com" {
+		t.Fatalf("默认联系方式或主域名未更新: qq=%q base=%q", store.Settings().ContactQQ, store.Settings().SitemapBaseURL)
+	}
+	if !strings.Contains(store.Settings().Pages.AdHTML, "52fenxiangba@gamil.com") || !strings.Contains(store.Settings().Pages.RulesHTML, "daohang.52fxb.com") {
+		t.Fatalf("默认单页或收录条件未更新联系方式/域名")
+	}
+
+	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
+		"username": {"admin"},
+		"password": {"admin123"},
+	}.Encode()))
+	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recLogin := httptest.NewRecorder()
+	handler.ServeHTTP(recLogin, reqLogin)
+	adminCookie := recLogin.Result().Cookies()[0]
+
+	reqContent := httptest.NewRequest(http.MethodGet, "/admin/content", nil)
+	reqContent.AddCookie(adminCookie)
+	recContent := httptest.NewRecorder()
+	handler.ServeHTTP(recContent, reqContent)
+	contentBody := recContent.Body.String()
+	for _, name := range []string{"爱Q生活网", "小刀娱乐网", "QQ业务乐园", "QQ技术网", "QQ资源网"} {
+		if !strings.Contains(contentBody, name) {
+			t.Fatalf("后台目录管理缺少内置目录 %s", name)
+		}
+	}
+	csrf := regexp.MustCompile(`name="csrf_token"\s+value="([^"]+)"`).FindStringSubmatch(contentBody)[1]
+
+	// 2. 编辑目录改名 + 同步文章 SourceName 与前台左栏；删除目录后左栏同步消失
+	targetCh := chs[1] // 小刀娱乐网
+	reqEditCh := httptest.NewRequest(http.MethodPost, "/admin/channels/save", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"id":         {fmt.Sprintf("%d", targetCh.ID)},
+		"name":       {"小刀改名测试"},
+		"mode":       {"third_party"},
+		"scope":      {"article"},
+		"badge":      {"改名徽标"},
+		"source_url": {"https://www.x6d.com/"},
+	}.Encode()))
+	reqEditCh.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqEditCh.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqEditCh)
+
+	reqUpd := httptest.NewRequest(http.MethodGet, "/html/update.html", nil)
+	recUpd := httptest.NewRecorder()
+	handler.ServeHTTP(recUpd, reqUpd)
+	if !strings.Contains(recUpd.Body.String(), "小刀改名测试") {
+		t.Fatalf("目录改名后前台左栏未同步更新")
+	}
+
+	reqDelCh := httptest.NewRequest(http.MethodPost, "/admin/channels/delete", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"id":         {fmt.Sprintf("%d", targetCh.ID)},
+	}.Encode()))
+	reqDelCh.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqDelCh.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqDelCh)
+
+	recUpdAfterDel := httptest.NewRecorder()
+	handler.ServeHTTP(recUpdAfterDel, httptest.NewRequest(http.MethodGet, "/html/update.html", nil))
+	if strings.Contains(recUpdAfterDel.Body.String(), "src=小刀改名测试") {
+		t.Fatalf("删除目录后前台左栏仍残留已删除目录")
+	}
+
+	// 3. 模拟 RSS 子路径抓取源（/feed.xml 无 /favicon.ico，仅根首页带 <link rel="icon">），验证自动回退抓 ICO 与图标端点
+	png1x1 := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+		0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
+		0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+		0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+		0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+	}
+	icoMux := http.NewServeMux()
+	icoMux.HandleFunc("/assets/site.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(png1x1)
+	})
+	icoMux.HandleFunc("/feed.xml", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(`<rss><channel><title>Test</title></channel></rss>`))
+	})
+	icoMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><html><head><link rel="icon" href="/assets/site.png"></head><body>ok</body></html>`))
+	})
+	app.favicon.cacheDir = t.TempDir()
+	app.favicon.client = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			icoMux.ServeHTTP(rec, req)
+			return rec.Result(), nil
+		}),
+	}
+
+	savedSrc, err := store.SaveCrawlSource(CrawlSource{
+		Name:    "RSS回退图标测试源",
+		Kind:    "rss",
+		URL:     "http://127.0.0.1:9999/feed.xml",
+		Badge:   "测试",
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("保存测试抓取源失败: %v", err)
+	}
+	reqRefresh := httptest.NewRequest(http.MethodPost, "/admin/crawler/sources/refresh-icon", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"id":         {fmt.Sprintf("%d", savedSrc.ID)},
+	}.Encode()))
+	reqRefresh.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqRefresh.AddCookie(adminCookie)
+	recRefresh := httptest.NewRecorder()
+	handler.ServeHTTP(recRefresh, reqRefresh)
+	loc, _ := url.QueryUnescape(recRefresh.Header().Get("Location"))
+
+	updatedSrc, _ := store.CrawlSourceByID(savedSrc.ID)
+	if !strings.HasPrefix(updatedSrc.IconURL, "/favicon-cache/") {
+		t.Fatalf("抓取源 RSS 子路径未自动回退抓到主站 ICO: src=%+v loc=%s", updatedSrc, loc)
+	}
+	recFav := httptest.NewRecorder()
+	handler.ServeHTTP(recFav, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/crawler-favicon/%d", savedSrc.ID), nil))
+	if recFav.Code != http.StatusOK || !strings.Contains(recFav.Header().Get("Content-Type"), "image/png") {
+		t.Fatalf("GET /crawler-favicon/%d 未返回真实图片: code=%d ct=%s", savedSrc.ID, recFav.Code, recFav.Header().Get("Content-Type"))
+	}
+
+	// 4. 绝不覆盖服务器已修改/新增/删除的数据（模拟存量库升级重启）
+	persistPath := filepath.Join(t.TempDir(), "server_store.json")
+	srvStore, err := NewStore(persistPath)
+	if err != nil {
+		t.Fatalf("初始化服务器库失败: %v", err)
+	}
+	customSite, err := srvStore.SaveSite(Site{
+		CategoryID: 1,
+		Name:       "服务器站长新增站点",
+		URL:        "https://custom-user-added.example.test/",
+		Desc:       "不可丢失",
+		Section:    "top",
+	})
+	if err != nil {
+		t.Fatalf("新增自定义站点失败: %v", err)
+	}
+	customCh, err := srvStore.SaveResourceChannel(ResourceChannel{
+		Name:  "服务器自定义目录",
+		Mode:  "local",
+		Scope: "article",
+		Badge: "原创",
+	})
+	if err != nil {
+		t.Fatalf("新增自定义目录失败: %v", err)
+	}
+	// 删除一个默认内置目录和默认站点，验证重启后不会复活
+	_ = srvStore.DeleteResourceChannel(1)
+	_ = srvStore.DeleteSite(12)
+	_ = srvStore.UpdateSettings("自定义导航标题", "desc", "kw", "custom@my.test", "ICP", "Copy")
+
+	reloaded, err := NewStore(persistPath)
+	if err != nil {
+		t.Fatalf("重载服务器库失败: %v", err)
+	}
+	if _, ok := reloaded.SiteByID(customSite.ID); !ok {
+		t.Fatalf("升级后站长新增站点丢失!")
+	}
+	if _, ok := reloaded.ResourceChannelByID(customCh.ID); !ok {
+		t.Fatalf("升级后站长新增目录丢失!")
+	}
+	if _, ok := reloaded.ResourceChannelByID(1); ok {
+		t.Fatalf("升级后已删除的默认目录不应该复活!")
+	}
+	if _, ok := reloaded.SiteByID(12); ok {
+		t.Fatalf("升级后已删除的默认站点不应该复活!")
+	}
+	if reloaded.Settings().ContactQQ != "custom@my.test" {
+		t.Fatalf("升级覆盖了站长自定义的联系方式: got=%q", reloaded.Settings().ContactQQ)
+	}
+}

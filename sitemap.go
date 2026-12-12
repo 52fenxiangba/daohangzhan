@@ -77,7 +77,7 @@ func (sm *SitemapService) resolveBase(override string) string {
 	if cfgBase := strings.TrimRight(strings.TrimSpace(sm.store.Settings().SitemapBaseURL), "/"); cfgBase != "" {
 		return cfgBase
 	}
-	return "http://127.0.0.1:8080"
+	return defaultSiteBaseURL
 }
 
 func (sm *SitemapService) buildXML(base string) ([]byte, int) {

@@ -252,8 +252,12 @@ func (f *FaviconService) FetchForURL(siteURL string, force bool) (cacheFile stri
 		return name, ct, rootIconURL, nil
 	}
 
-	// 2. 二级探测: 解析目标首页 HTML 中的 <link rel="...icon...">
+	// 2. 二级探测: 解析目标页面 HTML 中的 <link rel="...icon...">；若是 RSS/API 子路径无结果则回退探测主域首页
 	candidates := f.discoverHTMLIcons(u.String())
+	if len(candidates) == 0 && (u.Path != "" && u.Path != "/" || u.RawQuery != "") {
+		rootPageURL := fmt.Sprintf("%s://%s/", u.Scheme, u.Host)
+		candidates = f.discoverHTMLIcons(rootPageURL)
+	}
 	for _, cand := range candidates {
 		if data, ext, ct, ok := f.downloadValidImage(cand); ok {
 			name, werr := f.writeCachedFile(key, ext, data)
@@ -572,6 +576,112 @@ func (a *App) handleToolFavicon(w http.ResponseWriter, r *http.Request) {
 		label = string(runes[:1])
 	}
 	writeImageResponse(w, renderFallbackFaviconSVG(label, "#20c4ab"), "image/svg+xml; charset=utf-8")
+}
+
+func (a *App) serveIconByMeta(w http.ResponseWriter, iconURL, targetURL, fallbackName, fallbackBg string) {
+	if strings.HasPrefix(iconURL, "/favicon-cache/") {
+		fname := strings.TrimPrefix(iconURL, "/favicon-cache/")
+		if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
+			writeImageResponse(w, data, ct)
+			return
+		}
+	}
+	if strings.HasPrefix(iconURL, "/favicon/") {
+		if sid, err := strconv.Atoi(strings.TrimPrefix(iconURL, "/favicon/")); err == nil && sid > 0 {
+			if site, ok := a.store.SiteByID(sid); ok {
+				if strings.HasPrefix(site.IconURL, "/favicon-cache/") {
+					if data, ct, ok2 := a.favicon.ReadCachedFile(strings.TrimPrefix(site.IconURL, "/favicon-cache/")); ok2 {
+						writeImageResponse(w, data, ct)
+						return
+					}
+				}
+				if targetURL == "" {
+					targetURL = site.URL
+				}
+			}
+		}
+	}
+	if iconURL != "" && isSafeHTTPURL(iconURL) {
+		if fname, _, err := a.favicon.FetchDirectIcon(iconURL); err == nil {
+			if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
+				writeImageResponse(w, data, ct)
+				return
+			}
+		}
+	}
+	if targetURL != "" && isSafeHTTPURL(targetURL) {
+		if fname, _, _, err := a.favicon.FetchForURL(targetURL, false); err == nil {
+			if data, ct, ok := a.favicon.ReadCachedFile(fname); ok {
+				writeImageResponse(w, data, ct)
+				return
+			}
+		}
+	}
+	runes := []rune(strings.TrimSpace(fallbackName))
+	label := "源"
+	if len(runes) > 0 {
+		label = string(runes[:1])
+	}
+	writeImageResponse(w, renderFallbackFaviconSVG(label, fallbackBg), "image/svg+xml; charset=utf-8")
+}
+
+func (a *App) handleChannelFavicon(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(strings.TrimSpace(r.PathValue("id")))
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	ch, ok := a.store.ResourceChannelByID(id)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	targetURL := ch.SourceURL
+	iconURL := ch.IconURL
+	if targetURL == "" || iconURL == "" {
+		if src, found := a.store.CrawlSourceByName(ch.Name); found {
+			if targetURL == "" {
+				targetURL = src.URL
+			}
+			if iconURL == "" {
+				iconURL = src.IconURL
+			}
+		}
+	}
+	bg := "#20c4ab"
+	if ch.Mode == "third_party" {
+		bg = "#087ee1"
+	}
+	a.serveIconByMeta(w, iconURL, targetURL, ch.Name, bg)
+}
+
+func (a *App) handleCrawlerFavicon(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(strings.TrimSpace(r.PathValue("id")))
+	if err != nil || id <= 0 {
+		http.NotFound(w, r)
+		return
+	}
+	src, ok := a.store.CrawlSourceByID(id)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	a.serveIconByMeta(w, src.IconURL, src.URL, src.Name, "#0ea5e9")
+}
+
+// WarmupCrawlSources 异步并发抓取全部资源采集源的真实 ICO 并持久化缓存路径。
+func (a *App) WarmupCrawlSources() {
+	sources := a.store.CrawlSources()
+	go func() {
+		for _, src := range sources {
+			if !isSafeHTTPURL(src.URL) {
+				continue
+			}
+			if fname, _, _, err := a.favicon.FetchForURL(src.URL, true); err == nil && fname != "" {
+				_ = a.store.UpdateCrawlSourceIconURL(src.ID, "/favicon-cache/"+fname)
+			}
+		}
+	}()
 }
 
 // WarmupSites 异步并发预抓取未缓存站点的平台 ICO，单次最多启动 6 个工作协程。

@@ -7,7 +7,8 @@
   [string]$Message,
 
   [switch]$NoPush,
-  [switch]$NoRelease
+  [switch]$NoRelease,
+  [switch]$FullPackage
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -94,7 +95,8 @@ if ($LASTEXITCODE -ne 0) { throw 'arm64 编译失败' }
 
 $env:CGO_ENABLED = $prevCgo; $env:GOOS = $prevOs; $env:GOARCH = $prevArch
 
-& $goExe run (Join-Path $PSScriptRoot 'pack_bt.go') -root $root -amd64 $amdBin -arm64 $armBin -out (Join-Path $root 'dist') -version $newTag
+$packMode = if ($Type -eq 'fix' -and -not $FullPackage) { 'upgrade' } else { 'both' }
+& $goExe run (Join-Path $PSScriptRoot 'pack_bt.go') -root $root -amd64 $amdBin -arm64 $armBin -out (Join-Path $root 'dist') -version $newTag -mode $packMode
 if ($LASTEXITCODE -ne 0) { throw '宝塔打包失败' }
 Remove-Item $stageDir -Recurse -Force -ErrorAction SilentlyContinue
 
@@ -120,11 +122,21 @@ if ($gitExe -and (Test-Path (Join-Path $root '.git'))) {
 
       if (-not $NoRelease -and $ghExe) {
         $distDir = Join-Path $root 'dist'
-        $assets = @(
-          (Join-Path $distDir "daohangzhan-$newTag-bt-linux-amd64.zip"),
-          (Join-Path $distDir "daohangzhan-$newTag-bt-linux-amd64.tar.gz"),
-          (Join-Path $distDir "daohangzhan-$newTag-bt-linux-arm64.tar.gz")
-        )
+        $assets = @()
+        if ($packMode -eq 'upgrade' -or $packMode -eq 'both') {
+          $assets += @(
+            (Join-Path $distDir "daohangzhan-$newTag-upgrade-linux-amd64.zip"),
+            (Join-Path $distDir "daohangzhan-$newTag-upgrade-linux-amd64.tar.gz"),
+            (Join-Path $distDir "daohangzhan-$newTag-upgrade-linux-arm64.tar.gz")
+          )
+        }
+        if ($packMode -eq 'full' -or $packMode -eq 'both') {
+          $assets += @(
+            (Join-Path $distDir "daohangzhan-$newTag-bt-linux-amd64.zip"),
+            (Join-Path $distDir "daohangzhan-$newTag-bt-linux-amd64.tar.gz"),
+            (Join-Path $distDir "daohangzhan-$newTag-bt-linux-arm64.tar.gz")
+          )
+        }
         & $ghExe release create $newTag @assets --title "$newTag [$tagLabel]" --notes "[$tagLabel] $Message"
       }
     }

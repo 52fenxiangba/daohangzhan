@@ -18,29 +18,9 @@
         <span class="u-nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none"><rect x="4" y="9" width="16" height="12" rx="2" fill="#fce7f3" stroke="#ec4899" stroke-width="1.8"/><path d="M12 9v12M4 9h16" stroke="#ec4899" stroke-width="1.8"/><path d="M12 9C10 9 7.5 7 8.5 5.2 9.5 3.5 12 6 12 9ZM12 9c2 0 4.5-2 3.5-3.8C14.5 3.5 12 6 12 9Z" stroke="#ec4899" stroke-width="1.6"/></svg></span>
         <span>活动资讯网</span>
       </a>
-      <a href="/html/update.html?tab=all&src=爱Q生活网" class="u-nav-item {{if eq .SourceFilter "爱Q生活网"}}hover{{end}}">
-        <span class="u-nav-ico"><img src="/favicon/3" alt="爱Q生活网" class="u-nav-ico-img"></span>
-        <span>爱Q生活网</span>
-      </a>
-      <a href="/html/update.html?tab=all&src=小刀娱乐网" class="u-nav-item {{if eq .SourceFilter "小刀娱乐网"}}hover{{end}}">
-        <span class="u-nav-ico"><img src="/favicon/8" alt="小刀娱乐网" class="u-nav-ico-img"></span>
-        <span>小刀娱乐网</span>
-      </a>
-      <a href="/html/update.html?tab=all&src=QQ业务乐园" class="u-nav-item {{if eq .SourceFilter "QQ业务乐园"}}hover{{end}}">
-        <span class="u-nav-ico"><img src="/favicon/12" alt="QQ业务乐园" class="u-nav-ico-img"></span>
-        <span>QQ业务乐园</span>
-      </a>
-      <a href="/html/update.html?tab=all&src=QQ技术网" class="u-nav-item {{if eq .SourceFilter "QQ技术网"}}hover{{end}}">
-        <span class="u-nav-ico"><img src="/favicon/4" alt="QQ技术网" class="u-nav-ico-img"></span>
-        <span>QQ技术网</span>
-      </a>
-      <a href="/html/update.html?tab=all&src=QQ资源网" class="u-nav-item {{if eq .SourceFilter "QQ资源网"}}hover{{end}}">
-        <span class="u-nav-ico"><img src="/favicon/5" alt="QQ资源网" class="u-nav-ico-img"></span>
-        <span>QQ资源网</span>
-      </a>
       {{range .DynamicSources}}
       <a href="/html/update.html?tab=all&src={{.Name}}" class="u-nav-item {{if eq $.SourceFilter .Name}}hover{{end}}">
-        <span class="u-nav-ico"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1.5" fill="currentColor"/></svg></span>
+        <span class="u-nav-ico"><img src="{{.IconURL}}" alt="{{.Name}}" class="u-nav-ico-img" loading="lazy"></span>
         <span>{{.Name}}</span>
       </a>
       {{end}}
