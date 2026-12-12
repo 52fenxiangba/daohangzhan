@@ -50,6 +50,7 @@ var (
 
 // CrawlerService 参考 AIHOT 的多类型信源、RSS 自动探测、HTML 列表抽取、预筛去重与定时调度。
 type CrawlerService struct {
+	slots          chan struct{}
 	store          *Store
 	allowPrivateIP bool
 	privateHosts   map[string]bool
@@ -68,7 +69,7 @@ func NewCrawlerService(store *Store, allowPrivateIP bool) *CrawlerService {
 		}
 	}
 
-	svc := &CrawlerService{
+	svc := &CrawlerService{slots: make(chan struct{}, 4),
 		store:          store,
 		allowPrivateIP: allowPrivateIP,
 		privateHosts:   privateHosts,
@@ -257,6 +258,12 @@ func (c *CrawlerService) CrawlSourceNow(ctx context.Context, id int, trigger str
 		c.mu.Unlock()
 	}()
 
+	select {
+	case c.slots <- struct{}{}:
+		defer func() { <-c.slots }()
+	case <-ctx.Done():
+		return CrawlLog{}, ctx.Err()
+	}
 	start := time.Now()
 	items, detectedMode, err := c.fetchAndParse(ctx, src)
 	for attempt := 0; err != nil && attempt < src.Retries; attempt++ {

@@ -238,6 +238,7 @@ func randRange(min, max int) int {
 }
 
 type App struct {
+	home           homeCache
 	store          *Store
 	captcha        *CaptchaManager
 	adminAuth      *AdminAuth
@@ -353,7 +354,7 @@ func (a *App) routes() http.Handler {
 	staticSub, _ := fs.Sub(embeddedFS, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))))
 
-	mux.HandleFunc("GET /{$}", a.handleIndex)
+	mux.HandleFunc("GET /{$}", a.cachedIndex)
 	mux.HandleFunc("GET /html/ls/", a.handleLS)
 	mux.HandleFunc("GET /go/{id}", a.handleGo)
 	mux.HandleFunc("GET /article-go/{id}", a.handleArticleGo)
@@ -1356,11 +1357,22 @@ func main() {
 	adminUser := flag.String("admin-user", "", "初始化/重置后台管理员账号")
 	adminPass := flag.String("admin-pass", "", "初始化/重置后台管理员密码")
 	adminPath := flag.String("admin-path", "", "自定义后台登录入口目录（例如 /console-8899）")
+	storage := flag.String("storage", "sqlite", "存储模式 sqlite 或 json")
+	export := flag.String("export-json", "", "导出到新 JSON 文件后退出")
 	flag.Parse()
 
-	store, err := NewStore(*dataFile)
+	store, err := openStorage(*dataFile, *storage)
 	if err != nil {
 		log.Fatalf("初始化数据存储失败: %v", err)
+	}
+	if *export != "" {
+		if err := store.exportJSON(*export); err != nil {
+			log.Fatal(err)
+		}
+		if err := store.closeStorage(); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if err := store.EnsureAdminCredentials(*adminUser, *adminPass); err != nil {
 		log.Fatalf("更新管理员凭据失败: %v", err)
@@ -1398,6 +1410,10 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 	crawlCancel()
-	_ = srv.Close()
-	_ = store.flush()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
+	if err := store.closeStorage(); err != nil {
+		log.Print(err)
+	}
 }

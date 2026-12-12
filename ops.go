@@ -111,6 +111,7 @@ func (s *Store) visible(id int) bool {
 }
 
 type OpsData struct {
+	Storage                    string
 	Traffic                    []Traffic
 	Terms                      []Term
 	Words                      string
@@ -148,9 +149,7 @@ func (a *App) dispatch(mux *http.ServeMux, w http.ResponseWriter, r *http.Reques
 					s.mu.Lock()
 					defer s.mu.Unlock()
 					s.data.Audit = cut(append([]string{time.Now().Format(time.DateTime) + " · " + sess.User + " · " + path}, s.data.Audit...), 500)
-					if err := s.saveLocked(); err != nil {
-						fmt.Println("操作日志保存失败", err)
-					}
+					s.dirty = true
 				}()
 			}
 		}
@@ -270,7 +269,11 @@ func (a *App) ops(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.RUnlock()
 	sort.Slice(o.Duplicates, func(i, j int) bool { return domain(o.Duplicates[i].URL) < domain(o.Duplicates[j].URL) })
-	o.Matches = cut(s.SitesByCategory(0, o.Query), 80)
+	o.Matches, _ = s.sitePage(0, o.Query, "", 1, 80)
+	o.Storage = "JSON"
+	if s.backend != nil {
+		o.Storage = "SQLite"
+	}
 	o.Terms = s.terms()
 	d.Ops = o
 	a.renderAdmin(w, "admin.html", d)

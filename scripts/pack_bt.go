@@ -57,7 +57,7 @@ const deployDoc = `# 技术导航站 · 宝塔 Linux 面板部署指南
 - daohangzhan：Linux 静态可执行主程序（权限 0755）
 - start.sh：通用启动脚本（支持 HOST / PORT 环境变量，默认监听 127.0.0.1:8080）
 - nginx-bt.conf：宝塔 Nginx 反向代理配置参考
-- data/：站点数据库 store.json 与媒体缓存目录
+- data/：初始站点数据 store.json 与媒体缓存目录
 
 ---
 
@@ -100,7 +100,7 @@ const deployDoc = `# 技术导航站 · 宝塔 Linux 面板部署指南
 - **后台地址**：https://你的域名/admin（建议登录后在「系统设置」修改为自定义目录如 /console-8899，原 /admin 将自动返回 404）
 - **默认账号 / 密码**：admin / admin123（上线后请第一时间在后台「系统设置 -> 修改管理员密码与后台登录目录」更新密码并修改后台目录）
 - **命令行重置密码或后台目录**：启动命令追加 -admin-user admin -admin-pass 你的新密码 或 -admin-path /admin 重启一次即可覆盖。
-- **恢复纯净默认库**：停止服务后删除 data/store.json，再启动程序将自动重新生成默认完整种子库。
+- **恢复纯净默认库**：停止服务并另行备份整个 data 目录，使用空数据目录重新启动。
 - **HTTPS 反向代理提示**：程序已识别 X-Forwarded-Proto，宝塔开启 SSL 后规范链接（canonical）与站点地图（sitemap.xml）会自动输出 https://。
 - **编码转换支持**：Linux 下抓取 GBK/GB18030 资源站依赖系统 iconv（主流 CentOS/Ubuntu/Debian 均已自带）。
 `
@@ -117,8 +117,10 @@ const upgradeDoc = `# 技术导航站 · 增量升级包说明（不覆盖服务
 4. 重新 **启动** 服务即可。
 
 ## 数据保护说明
-- 服务器上已新增或修改的站点、分类、文章目录、资源抓取源、单页、广告位、R2 配置与后台密码 **100% 自动保留**。
-- 新版本启动时仅对缺失的新字段做无损补齐，绝不会覆盖或复活您已删除的旧条目。
+- 升级前先停机，备份旧程序及完整 data 目录到站外。程序启动后默认将 store.json 导入同目录 store.sqlite，不改写原 JSON。已有 SQLite 则以它为准，勿同时运行新旧两个进程。
+- 每日快照在 data/snapshots，包含敏感数据，请在宝塔禁止外网访问 data 目录。点击和统计按照 10 秒批量提交，正常停止时刷新。
+- 回退到 JSON 版本前，在当前版本停机后执行 ./daohangzhan -data data/store.json -export-json data/rollback.json，验收后保留原文件副本，将导出文件作为旧程序的 store.json。回退后再次升级前务必先移出过期的 store.sqlite 及其附属文件。
+- 若需延用旧存储，请从首次启动就使用 -storage json，切勿混用两个数据源。
 `
 
 type archiveEntry struct {
@@ -251,7 +253,7 @@ func collectSharedEntries(rootDir string) ([]archiveEntry, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && path == filepath.Join(dataRoot, "favicons") {
+		if d.IsDir() && (path == filepath.Join(dataRoot, "favicons") || path == filepath.Join(dataRoot, "snapshots")) {
 			return filepath.SkipDir
 		}
 		if d.IsDir() || strings.HasSuffix(strings.ToLower(d.Name()), ".tmp") {
@@ -262,6 +264,9 @@ func collectSharedEntries(rootDir string) ([]archiveEntry, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if strings.Contains(rel, ".sqlite") {
+			return nil
+		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -271,16 +276,25 @@ func collectSharedEntries(rootDir string) ([]archiveEntry, error) {
 			if err := json.Unmarshal(raw, &doc); err != nil {
 				return fmt.Errorf("data/store.json 非法 JSON: %w", err)
 			}
+			delete(doc, "BaiduToken")
+			delete(doc, "IndexKey")
+			delete(doc, "Audit")
+			delete(doc, "Searches")
+			delete(doc, "Trash")
 			if settings, ok := doc["settings"].(map[string]any); ok {
+				delete(settings, "admin_pass_sha")
+				delete(settings, "admin_salt")
 				if r2, ok := settings["r2"].(map[string]any); ok {
 					r2["enabled"] = false
 					delete(r2, "access_key_id")
 					delete(r2, "secret_access_key")
 					delete(r2, "api_token")
-					if scrubbed, err := json.MarshalIndent(doc, "", "  "); err == nil {
-						raw = scrubbed
-					}
+
 				}
+			}
+			raw, err = json.MarshalIndent(doc, "", "  ")
+			if err != nil {
+				return err
 			}
 		}
 		entries = append(entries, archiveEntry{Name: rel, Mode: 0o644, Data: raw})

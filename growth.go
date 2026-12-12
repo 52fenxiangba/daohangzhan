@@ -94,11 +94,15 @@ func (s *Store) flush() error {
 				delete(p.Expires, key)
 				delete(p.SlotOrders, key)
 				syncLegacySection(p)
-				s.dirty = true
+				s.version++
+				s.markSite(p.ID)
 			}
 		}
 	}
 	if s.dirty {
+		if s.backend != nil {
+			return s.persistSQLite(false, true)
+		}
 		if e := s.saveLocked(); e != nil {
 			return e
 		}

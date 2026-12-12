@@ -11,3 +11,6 @@
 *.bak
 .DS_Store
 Thumbs.db
+
+*.sqlite
+*.sqlite-*

@@ -406,13 +406,17 @@ type StoreData struct {
 	BaseTotal            int               `json:"base_total"`
 }
 
-// Store 管理导航站的内存索引与 JSON 文件落盘。
-// shortcut: 单文件 JSON + sync.RWMutex 持久化，适合单实例中小并发；高并发写入或多实例部署时升级为 SQLite/PostgreSQL。
+// Store 管理导航站的内存索引与 持久化存储。
+// 单进程独占数据目录，开启多个实例前须改用共享事务存储。
 type Store struct {
-	dirty    bool
-	mu       sync.RWMutex
-	filePath string
-	data     StoreData
+	changedSites map[int]bool
+	backend      *sqliteStore
+	version      uint64
+	lookup       *siteLookup
+	dirty        bool
+	mu           sync.RWMutex
+	filePath     string
+	data         StoreData
 }
 
 // NewStore 加载或初始化默认种子数据文件，并兼容补全旧版数据字段。
@@ -1133,8 +1137,13 @@ func (s *Store) UpdateSitemapConfig(intervalMin int, baseURL string) error {
 	return s.saveLocked()
 }
 
-// saveLocked 将当前内存状态原子写入 JSON 文件，调用方须持有写锁。
+// saveLocked 将当前内存状态提交到当前存储后端，调用方须持有写锁。
 func (s *Store) saveLocked() error {
+	s.lookup = nil
+	s.version++
+	if s.backend != nil {
+		return s.persistSQLite(false, false)
+	}
 	if s.filePath == "" {
 		return nil
 	}
@@ -1330,26 +1339,27 @@ func sortSitesByAuthority(list []Site) {
 }
 
 func sortSitesByRankAndClicks(list []Site) {
-	sort.SliceStable(list, func(i, j int) bool {
-		if ok, less := compareManualOrder(list[i], list[j]); ok {
-			return less
-		}
-		if list[i].TotalClicks != list[j].TotalClicks {
-			return list[i].TotalClicks > list[j].TotalClicks
-		}
-		if list[i].MonthClicks != list[j].MonthClicks {
-			return list[i].MonthClicks > list[j].MonthClicks
-		}
-		if list[i].TodayClicks != list[j].TodayClicks {
-			return list[i].TodayClicks > list[j].TodayClicks
-		}
-		si := siteAuthorityScore(list[i])
-		sj := siteAuthorityScore(list[j])
-		if si != sj {
-			return si > sj
-		}
-		return list[i].ID < list[j].ID
-	})
+	sort.SliceStable(list, func(i, j int) bool { return rankBefore(list[i], list[j]) })
+}
+func rankBefore(a, b Site) bool {
+	if ok, less := compareManualOrder(a, b); ok {
+		return less
+	}
+	if a.TotalClicks != b.TotalClicks {
+		return a.TotalClicks > b.TotalClicks
+	}
+	if a.MonthClicks != b.MonthClicks {
+		return a.MonthClicks > b.MonthClicks
+	}
+	if a.TodayClicks != b.TodayClicks {
+		return a.TodayClicks > b.TodayClicks
+	}
+	si := siteAuthorityScore(a)
+	sj := siteAuthorityScore(b)
+	if si != sj {
+		return si > sj
+	}
+	return a.ID < b.ID
 }
 
 var homeSlotOrder = []string{"gold", "top", "featured", "quick"}
@@ -1453,6 +1463,7 @@ func sortSitesBySlot(list []Site, slot string) {
 
 // 站点列表会在解锁后渲染，排序映射和推荐位切片不能与写入方共享。
 func siteSnapshot(item Site) Site {
+	item.Trend = append([]int(nil), item.Trend...)
 	item.Expires = maps.Clone(item.Expires)
 	item.SlotOrders = maps.Clone(item.SlotOrders)
 	item.HomeSlots = append([]string(nil), item.HomeSlots...)
@@ -1495,41 +1506,13 @@ func (s *Store) SitesBySection(section string) []Site {
 	return out
 }
 
-func (s *Store) SitesByCategory(catID int, query string) []Site {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	q := strings.ToLower(strings.TrimSpace(query))
-	var out []Site
-	for _, item := range s.data.Sites {
-		if catID > 0 && item.CategoryID != catID {
-			continue
-		}
-		if q != "" {
-			haystack := strings.ToLower(item.Name + " " + item.SubTitle + " " + item.Desc + " " + item.URL)
-			if !strings.Contains(haystack, q) {
-				continue
-			}
-		}
-		out = append(out, siteSnapshot(item))
-	}
-	sortSitesByRankAndClicks(out)
-	return out
+func (s *Store) SitesByCategory(catID int, q string) []Site {
+	list, _ := s.sitePage(catID, q, "", 0, 0)
+	return list
 }
-
-func (s *Store) CategoryPreviewSites(catID int, limit int) []Site {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var out []Site
-	for _, item := range s.data.Sites {
-		if item.CategoryID == catID {
-			out = append(out, siteSnapshot(item))
-		}
-	}
-	sortSitesByRankAndClicks(out)
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out
+func (s *Store) CategoryPreviewSites(catID, limit int) []Site {
+	list, _ := s.sitePage(catID, "", "", 0, limit)
+	return list
 }
 
 func (s *Store) SiteByID(id int) (Site, bool) {
@@ -2471,8 +2454,9 @@ func (s *Store) RecordSiteClick(id int) (Site, bool, error) {
 			s.data.Sites[i].MonthClicks++
 			s.data.Sites[i].TotalClicks++
 			rollSiteTrend(&s.data.Sites[i], now)
-			err := s.saveLocked()
-			return s.data.Sites[i], true, err
+			s.markSite(id)
+			s.lookup = nil
+			return siteSnapshot(s.data.Sites[i]), true, nil
 		}
 	}
 	return Site{}, false, nil
@@ -3392,8 +3376,8 @@ func (s *Store) RecordArticleClick(id int) (Article, bool, error) {
 	for i := range s.data.Articles {
 		if s.data.Articles[i].ID == id {
 			s.data.Articles[i].Views++
-			err := s.saveLocked()
-			return s.data.Articles[i], true, err
+			s.dirty = true
+			return s.data.Articles[i], true, nil
 		}
 	}
 	return Article{}, false, nil

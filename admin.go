@@ -444,58 +444,12 @@ func (a *App) handleAdminSites(w http.ResponseWriter, r *http.Request) {
 	catID, _ := strconv.Atoi(r.URL.Query().Get("cat"))
 	sec := strings.TrimSpace(r.URL.Query().Get("section"))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	var all []Site
-	if isValidHomeSlot(sec) {
-		slotSites := a.store.SitesByHomeSlot(sec)
-		ql := strings.ToLower(q)
-		for _, item := range slotSites {
-			if catID > 0 && item.CategoryID != catID {
-				continue
-			}
-			if ql != "" {
-				haystack := strings.ToLower(item.Name + " " + item.SubTitle + " " + item.Desc + " " + item.URL)
-				if !strings.Contains(haystack, ql) {
-					continue
-				}
-			}
-			all = append(all, item)
-		}
-	} else {
-		all = a.store.SitesByCategory(catID, q)
-		if sec == "normal" {
-			var filtered []Site
-			for _, item := range all {
-				if SiteHasSlot(item, "normal") {
-					filtered = append(filtered, item)
-				}
-			}
-			all = filtered
-		}
-	}
-	totalFiltered := len(all)
 	const perPage = 80
-	totalPages := (totalFiltered + perPage - 1) / perPage
-	if totalPages < 1 {
-		totalPages = 1
-	}
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	if page < 1 {
-		page = 1
-	}
-	if page > totalPages {
-		page = totalPages
-	}
+	page := max(1, num(r.URL.Query().Get("page")))
+	paged, totalFiltered := a.store.sitePage(catID, q, sec, page, perPage)
+	totalPages := max(1, (totalFiltered+perPage-1)/perPage)
+	page = min(page, totalPages)
 	start := (page - 1) * perPage
-	end := start + perPage
-	if end > totalFiltered {
-		end = totalFiltered
-	}
-	paged := all
-	if start < totalFiltered {
-		paged = all[start:end]
-	} else {
-		paged = nil
-	}
 	data.Sites = paged
 	data.FilterCat = catID
 	data.FilterSec = sec
@@ -1388,51 +1342,11 @@ func (a *App) handleAdminMonitor(w http.ResponseWriter, r *http.Request) {
 	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 
-	all := a.store.SitesByCategory(catID, q)
-	var filtered []Site
-	for _, s := range all {
-		switch statusFilter {
-		case "dead":
-			if s.LinkStatus != "dead" {
-				continue
-			}
-		case "ok":
-			if s.LinkStatus != "ok" {
-				continue
-			}
-		case "unchecked":
-			if s.LinkStatus != "" {
-				continue
-			}
-		case "nometa":
-			if s.MetaFetched {
-				continue
-			}
-		}
-		filtered = append(filtered, s)
-	}
-	total := len(filtered)
 	const perPage = 80
-	totalPages := (total + perPage - 1) / perPage
-	if totalPages < 1 {
-		totalPages = 1
-	}
-	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	if page < 1 {
-		page = 1
-	}
-	if page > totalPages {
-		page = totalPages
-	}
-	start := (page - 1) * perPage
-	end := start + perPage
-	if end > total {
-		end = total
-	}
-	var paged []Site
-	if start < total {
-		paged = filtered[start:end]
-	}
+	page := max(1, num(r.URL.Query().Get("page")))
+	paged, total := a.store.sitePage(catID, q, "", page, perPage, statusFilter)
+	totalPages := max(1, (total+perPage-1)/perPage)
+	page = min(page, totalPages)
 	data.FilterCat = catID
 	data.MonitorFilter = statusFilter
 	data.Query = q
@@ -1534,10 +1448,7 @@ func (a *App) handleAdminSitesSearchAPI(w http.ResponseWriter, r *http.Request) 
 	}
 	catID, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("cat")))
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
-	all := a.store.SitesByCategory(catID, q)
-	if len(all) > 30 {
-		all = all[:30]
-	}
+	all, _ := a.store.sitePage(catID, q, "", 1, 30)
 	cats := a.store.Categories()
 	catNames := make(map[int]string, len(cats))
 	for _, c := range cats {
