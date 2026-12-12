@@ -32,8 +32,11 @@ const (
 
 // Category 表示导航站点的一级分类。
 type Category struct {
-	ID   int    `json:"id"`
-	Name string `json:"name"`
+	ParentID                              int
+	Hidden                                bool
+	SEOTitle, SEODescription, SEOKeywords string
+	ID                                    int    `json:"id"`
+	Name                                  string `json:"name"`
 }
 
 // Site 表示被收录的单个网址导航条目。
@@ -303,6 +306,7 @@ type HomeBanner struct {
 
 // SiteSettings 保存站长可在后台修改的全站配置、页脚、R2存储、运营位、单页、Sitemap 与管理员凭据哈希。
 type SiteSettings struct {
+	Blocks             []HomeBlock
 	SiteTitle          string           `json:"site_title"`
 	Description        string           `json:"description"`
 	Keywords           string           `json:"keywords"`
@@ -366,6 +370,9 @@ type DashboardStats struct {
 
 // StoreData 为 JSON 文件持久化的完整数据结构。
 type StoreData struct {
+	Trash               []Site
+	Audit               []string
+	LastBackup          string
 	SchemaVersion       int               `json:"schema_version,omitempty"`
 	Settings            SiteSettings      `json:"settings"`
 	Categories          []Category        `json:"categories"`
@@ -1255,6 +1262,16 @@ func (s *Store) UpdateCategory(id int, name string) error {
 func (s *Store) DeleteCategory(id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, c := range s.data.Categories {
+		if c.ParentID == id {
+			return errors.New("请先移走子分类")
+		}
+	}
+	for _, t := range s.data.Trash {
+		if t.CategoryID == id {
+			return errors.New("该分类仍有回收站记录")
+		}
+	}
 	for _, site := range s.data.Sites {
 		if site.CategoryID == id {
 			return errors.New("该分类下仍有收录站点，请先迁移或删除站点后再删分类")
@@ -1649,6 +1666,9 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 			maxID = item.ID
 		}
 	}
+	for _, t := range s.data.Trash {
+		maxID = max(maxID, t.ID)
+	}
 	site.ID = maxID + 1
 	site.AddedAt = now.Format("2006年01月02日")
 	if site.QQ == "" {
@@ -1677,6 +1697,7 @@ func (s *Store) DeleteSite(id int) error {
 	defer s.mu.Unlock()
 	for i, item := range s.data.Sites {
 		if item.ID == id {
+			s.data.Trash = append(s.data.Trash, item)
 			s.data.Sites = append(s.data.Sites[:i], s.data.Sites[i+1:]...)
 			return s.saveLocked()
 		}
@@ -1703,6 +1724,7 @@ func (s *Store) DeleteSitesBatch(ids []int) (int, error) {
 	deleted := 0
 	for _, item := range s.data.Sites {
 		if delSet[item.ID] {
+			s.data.Trash = append(s.data.Trash, item)
 			deleted++
 			continue
 		}
@@ -3726,6 +3748,9 @@ func (s *Store) ApproveSubmission(subID, catID int, section string) (Site, error
 		if item.ID > maxSiteID {
 			maxSiteID = item.ID
 		}
+	}
+	for _, t := range s.data.Trash {
+		maxSiteID = max(maxSiteID, t.ID)
 	}
 	runes := []rune(sub.Name)
 	iconText := "站"

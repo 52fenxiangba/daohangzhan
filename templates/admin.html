@@ -17,6 +17,7 @@
     </div>
     <nav class="adm-nav">
       <a href="{{$.AdminBase}}" class="adm-nav-link {{if eq .Section "dashboard"}}active{{end}}">控制台概览</a>
+      <a href="{{$.AdminBase}}/ops" class="adm-nav-link {{if eq .Section "ops"}}active{{end}}">运营中心 · 备份恢复</a>
       <a href="{{$.AdminBase}}/sites" class="adm-nav-link {{if eq .Section "sites"}}active{{end}}">站点管理 ({{.Stats.SiteCount}})</a>
       <a href="{{$.AdminBase}}/categories" class="adm-nav-link {{if eq .Section "categories"}}active{{end}}">分类管理 ({{.Stats.CategoryCount}})</a>
       <a href="{{$.AdminBase}}/submissions" class="adm-nav-link {{if eq .Section "submissions"}}active{{end}}">
@@ -55,7 +56,7 @@
     {{if .OKMsg}}<div class="adm-alert adm-alert-ok">{{.OKMsg}}</div>{{end}}
     {{if .ErrMsg}}<div class="adm-alert adm-alert-err">{{.ErrMsg}}</div>{{end}}
 
-    {{if eq .Section "dashboard"}}
+    {{if eq .Section "ops"}}{{template "ops" .}}{{else if eq .Section "dashboard"}}
     <section class="adm-kpi-grid">
       <div class="adm-kpi-card"><span>收录站点总数</span><strong>{{.Stats.SiteCount}}</strong></div>
       <div class="adm-kpi-card"><span>导航分类数</span><strong>{{.Stats.CategoryCount}}</strong></div>
@@ -1667,6 +1668,7 @@
     {{end}}
   </main>
 
+  <script src="/static/js/ops.js" defer></script>
   <script>
   (function () {
     function bindFetchIcoButton(btnId, urlInputId, iconInputId, previewId, hintId) {
@@ -2350,7 +2352,7 @@
             alert("请先在左侧选择目标分类");
             return;
           }
-          if (act === "delete" && !confirm("确定批量删除选中的 " + ids.length + " 个站点吗？删除后不可恢复。")) {
+          if (act === "delete" && !confirm("确定将选中的 " + ids.length + " 个站点移入回收站吗？")) {
             return;
           }
           siteBatchAction.value = act;

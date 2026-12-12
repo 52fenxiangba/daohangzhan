@@ -1,0 +1,32 @@
+{{define "ops"}}
+<nav class="adm-slot-tabs" id="opsTabs">
+<button data-view="layout">首页编排</button><button data-view="quick">快速编辑与批量修改</button><button data-view="import">导入与查重</button><button data-view="category">分类与 SEO</button><button data-view="trash">回收站</button><button data-view="backup">数据快照</button><button data-view="audit">操作日志</button></nav>
+<section class="adm-panel" data-page="layout">
+<h2>首页编排</h2><p>拖动模块调整同一栏的顺序。数量为 0 时使用默认值。保存后刷新预览。</p>
+<form method="post" action="{{.AdminBase}}/ops">{{template "opsToken" .}}<input type="hidden" name="action" value="layout">
+<table class="adm-table"><thead><tr><th>顺序</th><th>模块</th><th>自定义标题</th><th>显示数量</th><th>隐藏</th></tr></thead><tbody id="blocks">
+{{range .Ops.Blocks}}<tr data-group="{{.Group}}"><td><span class="adm-drag-handle" draggable="true">⋮⋮ {{.Group}}</span><input type="hidden" name="key" value="{{.Key}}"></td><td>{{.Label}}</td><td><input name="{{.Key}}_title" value="{{.Title}}" placeholder="默认标题"></td><td>{{if and (ne .Key "heat") (ne .Key "columns")}}<input type="number" min="0" max="500" name="{{.Key}}_limit" value="{{.Limit}}">{{end}}</td><td><input type="checkbox" name="{{.Key}}_off" {{if .Off}}checked{{end}}></td></tr>{{end}}</tbody></table>
+<button class="adm-btn adm-btn-primary">保存首页设置</button></form>
+<h3>推荐位 · 拖动卡片后自动保存</h3>
+{{range .Ops.Blocks}}{{$list:=index $.Ops.Slots .Key}}{{if $list}}<p>{{.Label}} · <a href="{{$.AdminBase}}/pages?slot={{.Key}}">加入或移出站点</a></p><div class="op-cards" data-slot="{{.Key}}">{{range $list}}<button draggable="true" type="button" data-id="{{.ID}}">{{.Name}}</button>{{end}}</div>{{end}}{{end}}
+<p id="opStatus" role="status"></p><iframe title="首页实时预览" id="opFrame" loading="lazy" src="/" style="width:100%;height:640px;border:1px solid #ddd"></iframe></section>
+<section class="adm-panel" data-page="quick"><h2>快速编辑</h2>
+<form><input type="hidden" name="view" value="quick"><input type="search" name="q" value="{{.Ops.Query}}" placeholder="站名或域名"><button>查询前 80 条</button></form>
+<form id="opBatch" method="post">{{template "opsToken" .}}<input type="hidden" name="action" value="batch"><input type="hidden" name="view" value="quick"><input type="hidden" name="q" value="{{.Ops.Query}}">
+<select name="cat"><option value="0">保留分类</option>{{range .Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+<select name="color"><option value="">保留颜色</option><option value="red">红色</option><option value="pink">粉色</option><option value="clear">默认颜色</option></select>
+<select name="show"><option value="">保留分类图标设置</option><option value="yes">显示图标</option><option value="no">隐藏图标</option></select>
+<input type="number" name="weight" min="0" max="10" placeholder="百度权重"><button>修改所选</button></form>
+{{range .Ops.Matches}}<form method="post" class="op-line">{{template "opsToken" $}}<input type="checkbox" name="selected" value="{{.ID}}" form="opBatch"><input type="hidden" name="action" value="quick"><input type="hidden" name="view" value="quick"><input type="hidden" name="q" value="{{$.Ops.Query}}"><input type="hidden" name="id" value="{{.ID}}"><input name="name" aria-label="名称" value="{{.Name}}" required><input class="op-wide" name="desc" aria-label="简介" value="{{.Desc}}"><input aria-label="百度权重" name="weight" type="number" min="0" max="10" value="{{.BaiduWeight}}"><button>保存</button><a href="{{$.AdminBase}}/sites?edit={{.ID}}">详情</a></form>{{end}}</section>
+<section class="adm-panel" data-page="import"><h2>批量导入</h2><p>每行一个网址，或 CSV 格式「网址,名称,简介」。最多 300 条。按域名忽略 www 和协议，自动补全缺失的标题、简介与远程图标。</p>
+<form method="post">{{template "opsToken" .}}<input type="hidden" name="view" value="import"><input type="hidden" name="action" value="import"><input type="file" id="opFile" accept=".txt,.csv"><select name="cat" required><option value="">选择分类</option>{{range .Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select><textarea id="opLines" name="lines" rows="9" style="width:100%" required></textarea><button>导入去重后的站点</button></form>
+<h3>同域名站点 · {{len .Ops.Duplicates}} 条</h3>{{range .Ops.Duplicates}}<p><a href="{{$.AdminBase}}/sites?edit={{.ID}}">{{.Name}} · {{.URL}}</a></p>{{else}}暂无重复{{end}}</section>
+<section class="adm-panel" data-page="category"><h2>二级分类与 SEO</h2><p>隐藏后从首页与分类导航中移除，保留站点详情和已有推荐。</p>
+{{range $c:=.Categories}}<form method="post" class="op-line">{{template "opsToken" $}}<input type="hidden" name="view" value="category"><input type="hidden" name="action" value="category"><input type="hidden" name="id" value="{{$c.ID}}"><strong>{{$c.Name}}</strong><select name="parent"><option value="0">一级分类</option>{{range $.Categories}}{{if and (ne .ID $c.ID) (eq .ParentID 0)}}<option value="{{.ID}}" {{if eq .ID $c.ParentID}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select><input name="title" placeholder="SEO 标题" value="{{.SEOTitle}}"><input name="keywords" placeholder="关键词" value="{{.SEOKeywords}}"><input class="op-wide" name="desc" placeholder="描述" value="{{.SEODescription}}"><label><input name="hidden" type="checkbox" {{if .Hidden}}checked{{end}}>隐藏</label><button>保存</button></form>{{end}}</section>
+<section class="adm-panel" data-page="trash"><h2>回收站 · {{len .Ops.Trash}}</h2>{{range .Ops.Trash}}<form method="post" class="op-line">{{template "opsToken" $}}<input type="hidden" name="view" value="trash"><input type="hidden" name="action" value="undelete"><input type="hidden" name="id" value="{{.ID}}">{{.Name}} · {{.URL}}<button>还原到原分类</button></form>{{else}}暂无已删除站点{{end}}</section>
+<section class="adm-panel" data-page="backup"><h2>数据快照</h2><p>每天自动保留最近 30 份日备份，手动快照单独保存。仅包含数据库，媒体文件需另行备份。恢复前会自动创建快照，保留当前管理员登录信息和后台路径。</p>
+<form method="post">{{template "opsToken" .}}<input type="hidden" name="view" value="backup"><button name="action" value="snapshot">立即备份</button></form>
+{{range .Ops.Backups}}<form method="post" class="op-line">{{template "opsToken" $}}<input type="hidden" name="view" value="backup"><input type="hidden" name="file" value="{{.}}">{{.}}<input name="confirm" placeholder="输入恢复覆盖当前数据" required><button name="action" value="restore">恢复这一份</button></form>{{end}}</section>
+<section class="adm-panel" data-page="audit"><h2>后台操作请求 · 最近 500 条</h2>{{range .Ops.Audit}}<p>{{.}}</p>{{else}}暂无操作{{end}}</section>
+{{end}}
+{{define "opsToken"}}<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">{{end}}

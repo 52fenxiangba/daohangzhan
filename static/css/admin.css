@@ -870,3 +870,14 @@ tr.is-drop-after td {
   .adm-form-grid { grid-template-columns: 1fr; }
   .adm-span-2 { grid-column: span 1; }
 }
+[data-page][hidden]{display:none!important}
+[data-page] :is(input:not([type=hidden]),select,textarea,button){padding:8px;border:1px solid #d6e2ea;border-radius:5px;background:white;max-width:100%;color:#234}
+[data-page] button{cursor:pointer;color:#087b71;background:#edfbfa}
+[data-page] button:hover{color:white;background:#117f76}
+[data-page] p,[data-page] h3{margin:14px 0;overflow-wrap:anywhere}
+.op-line,.op-cards,[data-page] form{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0}
+.op-line{border-bottom:1px solid #eef2f6}
+.op-wide{flex:1;min-width:160px}
+[data-page] input[type=number]{width:100px}
+.op-cards button{cursor:grab}
+#blocks input{max-width:210px}

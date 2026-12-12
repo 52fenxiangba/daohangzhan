@@ -59,6 +59,8 @@ type CategoryRow struct {
 
 // PageData 为所有前台页面共享的模板渲染上下文。
 type PageData struct {
+	Blocks      []HomeBlock
+	BlockTitle  string
 	Title       string
 	Description string
 	Keywords    string
@@ -395,11 +397,11 @@ func (a *App) routes() http.Handler {
 					u2.RawPath = "/admin" + strings.TrimPrefix(u2.RawPath, adminBase)
 				}
 				r2.URL = &u2
-				mux.ServeHTTP(w, r2)
+				a.dispatch(mux, w, r2)
 				return
 			}
 		}
-		mux.ServeHTTP(w, r)
+		a.dispatch(mux, w, r)
 	})
 }
 
@@ -408,6 +410,9 @@ func (a *App) render(w http.ResponseWriter, page string, data PageData) {
 	if !ok {
 		http.Error(w, "模板不存在", http.StatusInternalServerError)
 		return
+	}
+	if page == "index.html" {
+		data = prepareHome(data)
 	}
 	if data.Year == 0 {
 		data.Year = time.Now().Year()
@@ -465,7 +470,7 @@ func trimTitle32(s string) string {
 }
 
 func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
-	cats := a.store.Categories()
+	cats := a.store.publicCategories()
 	rows := make([]CategoryRow, 0, len(cats))
 	for idx, c := range cats {
 		rows = append(rows, CategoryRow{
@@ -522,7 +527,7 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	quickSites := a.store.SitesByHomeSlot("quick")
 
 	can := canonicalURL(r)
-	a.render(w, "index.html", PageData{
+	a.render(w, "index.html", PageData{Blocks: homeBlocks(settings),
 		Title:         trimTitle32(settings.SiteTitle),
 		Description:   settings.Description,
 		Keywords:      settings.Keywords,
@@ -567,7 +572,7 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 		cur := Category{ID: 0, Name: "全部"}
 		if catID > 0 {
 			c, ok := a.store.CategoryByID(catID)
-			if !ok {
+			if !ok || !a.store.visible(catID) {
 				http.NotFound(w, r)
 				return
 			}
@@ -583,13 +588,11 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 			totalCount += n
 		}
 		a.render(w, "category.html", PageData{
-			Title:           trimTitle32(title),
-			Description:     desc,
-			Keywords:        cur.Name + ",网址分类,技术导航站",
+			Title: first(cur.SEOTitle, trimTitle32(title)), Description: first(cur.SEODescription, desc), Keywords: first(cur.SEOKeywords, cur.Name+",网址分类,技术导航站"),
 			Canonical:       can,
 			ActiveNav:       "category",
 			JSONLD:          a.buildJSONLD("WebPage", title, desc, can),
-			Categories:      a.store.Categories(),
+			Categories:      a.store.publicCategories(),
 			CatCounts:       catCounts,
 			TotalSiteCount:  totalCount,
 			CurrentCategory: cur,
@@ -1347,6 +1350,7 @@ func main() {
 	app.crawler.Start(crawlCtx)
 	app.sitemap.Start(crawlCtx)
 	app.monitor.Start(crawlCtx)
+	go store.autoBackup(crawlCtx)
 
 	srv := &http.Server{
 		Addr:              *addr,

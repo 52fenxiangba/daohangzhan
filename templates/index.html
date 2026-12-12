@@ -36,10 +36,11 @@
 </section>
 
 <main class="container index-main">
+{{range .Blocks}}{{if and (eq .Key "gold") (not .Off)}}{{with $.ForBlock .}}
   <!-- 黄金推荐位（后台可自助配置 6 席）-->
   <section class="panel-box spot-bar">
     <div class="spot-head">
-      <span class="spot-head-label">{{if .Settings.GoldSpotLabel}}{{.Settings.GoldSpotLabel}}{{else}}黄金推荐位{{end}}</span>
+      <span class="spot-head-label">{{if .BlockTitle}}{{.BlockTitle}}{{else if .Settings.GoldSpotLabel}}{{.Settings.GoldSpotLabel}}{{else}}黄金推荐位{{end}}</span>
       <a href="{{if .Settings.GoldSpotActionURL}}{{.Settings.GoldSpotActionURL}}{{else}}/send.html{{end}}" class="spot-want-btn">{{if .Settings.GoldSpotActionText}}{{.Settings.GoldSpotActionText}}{{else}}我也想出现在这里{{end}}</a>
     </div>
     <div class="spot-grid">
@@ -62,8 +63,9 @@
       {{end}}
     </div>
   </section>
-
-  <!-- 顶部三列横幅（后台支持上传广告图片或文字样式） -->
+{{end}}{{end}}
+{{if and (eq .Key "ads") (not .Off)}}{{with $.ForBlock .}}
+{{if .BlockTitle}}<h2 class="box-title">{{.BlockTitle}}</h2>{{end}}  <!-- 顶部三列横幅（后台支持上传广告图片或文字样式） -->
   <section class="panel-box index-gg">
     {{range .HomeBanners}}
     <a href="{{.LinkURL}}" {{if .NewTab}}target="_blank" rel="noopener noreferrer"{{end}} class="gg-banner {{if .ImageURL}}has-img{{else if eq .Style "center"}}gg-center{{else if eq .Style "red"}}gg-red{{else}}gg-blue{{end}}">
@@ -85,8 +87,9 @@
     </a>
     {{end}}
   </section>
-
-  {{if .TopSites}}
+{{end}}{{end}}
+{{if and (eq .Key "top") (not .Off)}}{{with $.ForBlock .}}
+{{if .BlockTitle}}<h2 class="box-title">{{.BlockTitle}}</h2>{{end}}  {{if .TopSites}}
   <section class="panel-box indexWebList">
     <ul class="site-grid">
       {{range $i, $s := .TopSites}}
@@ -106,7 +109,9 @@
   </section>
 
   {{end}}
-  {{if .FeaturedSites}}
+{{end}}{{end}}
+{{if and (eq .Key "featured") (not .Off)}}{{with $.ForBlock .}}
+{{if .BlockTitle}}<h2 class="box-title">{{.BlockTitle}}</h2>{{end}}  {{if .FeaturedSites}}
   <section class="panel-box indexWebList moneyList">
     <ul class="site-grid">
       {{range .FeaturedSites}}
@@ -125,10 +130,12 @@
   </section>
 
   {{end}}
+{{end}}{{end}}
+{{if and (eq .Key "quick") (not .Off)}}{{with $.ForBlock .}}
   {{if .QuickSites}}
   <section class="panel-box quick-wall">
     <div class="box-title-row">
-      <h2 class="box-title">热门名录速达</h2>
+      <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}热门名录速达{{end}}</h2>
       <a href="/html/ls/0.html" class="more-arrow" aria-label="全部站点名录">&gt;</a>
     </div>
     <ul class="quick-grid">
@@ -143,11 +150,12 @@
     </ul>
   </section>
   {{end}}
-
+{{end}}{{end}}
+{{if and (eq .Key "soft") (not .Off)}}{{with $.ForBlock .}}
   <!-- 实用软件 -->
   <section class="panel-box softGroup">
     <div class="box-title-row">
-      <h2 class="box-title">实用软件</h2>
+      <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}实用软件{{end}}</h2>
       <a href="/html/update.html?tab=2" class="more-arrow" aria-label="更多实用软件">&gt;</a>
     </div>
     <div class="soft-grid">
@@ -162,14 +170,15 @@
       {{end}}
     </div>
   </section>
-
-  <!-- 双栏主体 -->
+{{end}}{{end}}
+{{if and (eq .Key "columns") (not .Off)}}{{with $.ForBlock .}}
+{{if .BlockTitle}}<h2 class="box-title">{{.BlockTitle}}</h2>{{end}}  <!-- 双栏主体 -->
   <section class="other-grid">
-    <div class="other-left">
+    <div class="other-left">{{range .Blocks}}{{if and (eq .Key "updates") (not .Off)}}{{with $.ForBlock .}}
       <!-- 资源更新 -->
       <div class="panel-box update-box">
         <div class="box-title-row">
-          <h2 class="box-title">资源更新</h2>
+          <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}资源更新{{end}}</h2>
           <a href="/html/update.html" class="more-arrow" aria-label="更多资源更新">&gt;</a>
         </div>
         <ul class="update-list">
@@ -184,11 +193,12 @@
           {{end}}
         </ul>
       </div>
-
+{{end}}{{end}}
+{{if and (eq .Key "tools") (not .Off)}}{{with $.ForBlock .}}
       <!-- 免费工具 -->
       <div class="panel-box tools-box">
         <div class="box-title-row">
-          <h2 class="box-title">免费工具</h2>
+          <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}免费工具{{end}}</h2>
           <a href="/html/tools.html" class="more-arrow" aria-label="更多免费工具">&gt;</a>
         </div>
         <div class="mini-tools-grid">
@@ -200,11 +210,12 @@
           {{end}}
         </div>
       </div>
-
+{{end}}{{end}}
+{{if and (eq .Key "rank") (not .Off)}}{{with $.ForBlock .}}
       <!-- 今日榜单 -->
       <div class="panel-box top-box">
         <div class="box-title-row">
-          <h2 class="box-title">今日榜单</h2>
+          <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}今日榜单{{end}}</h2>
           <a href="/html/rank.html" class="more-arrow" aria-label="查看完整排行榜">&gt;</a>
         </div>
         <ul class="rank-list">
@@ -220,11 +231,12 @@
           {{end}}
         </ul>
       </div>
-
+{{end}}{{end}}
+{{if and (eq .Key "heat") (not .Off)}}{{with $.ForBlock .}}
       <!-- 热度指数 -->
       <div class="panel-box heat-box">
         <div class="box-title-row">
-          <h2 class="box-title">热度指数</h2>
+          <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}热度指数{{end}}</h2>
         </div>
         <div class="heat-lines">
           <p>今日共有{{.Heat.TodaySites}}个网站被点击<em>{{.Heat.TodayClicks}}</em>次</p>
@@ -233,13 +245,14 @@
           <p>近期受大家欢迎的网站是：<a href="/html/ls/{{.Heat.PopularCatID}}/{{.Heat.PopularSiteID}}.html" class="heat-hot-link">{{.Heat.PopularName}}</a></p>
         </div>
       </div>
-    </div>
+{{end}}{{end}}
+{{end}}    </div>
 
-    <div class="other-right">
+    <div class="other-right">{{range .Blocks}}{{if and (eq .Key "cats") (not .Off)}}{{with $.ForBlock .}}
       <!-- 20 大分类索引 -->
       <div class="panel-box cat-index-box">
         <div class="box-title-row">
-          <h2 class="box-title">分类</h2>
+          <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}分类{{end}}</h2>
         </div>
         <div class="cat-rows">
           {{range .CategoryRows}}
@@ -259,11 +272,12 @@
           {{end}}
         </div>
       </div>
-
+{{end}}{{end}}
+{{if and (eq .Key "fun") (not .Off)}}{{with $.ForBlock .}}
       <!-- 新鲜趣事 -->
       <div class="panel-box news-box">
         <div class="box-title-row">
-          <h2 class="box-title">新鲜趣事</h2>
+          <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}新鲜趣事{{end}}</h2>
           <a href="/html/update.html?tab=1" class="more-arrow" aria-label="更多新鲜趣事">&gt;</a>
         </div>
         <div class="fun-grid">
@@ -280,13 +294,15 @@
           {{end}}
         </div>
       </div>
-    </div>
+{{end}}{{end}}
+{{end}}    </div>
   </section>
-
+{{end}}{{end}}
+{{if and (eq .Key "friends") (not .Off)}}{{with $.ForBlock .}}
   <!-- 友情链接 -->
   <section class="panel-box friends-link">
     <div class="box-title-row">
-      <h2 class="box-title">友情链接</h2>
+      <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}友情链接{{end}}</h2>
     </div>
     <div class="friends-row">
       {{range .FriendLinks}}
@@ -294,5 +310,7 @@
       {{end}}
     </div>
   </section>
+{{end}}{{end}}
+{{end}}
 </main>
 {{end}}

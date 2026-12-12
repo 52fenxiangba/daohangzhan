@@ -94,6 +94,7 @@ func (am *AdminAuth) Delete(sid string) {
 
 // AdminPageData 为后台管理模板渲染上下文。
 type AdminPageData struct {
+	Ops         OpsData
 	Title       string
 	AppVersion  string
 	AdminBase   string
@@ -152,6 +153,8 @@ type AdminPageData struct {
 }
 
 func (a *App) registerAdminRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /admin/ops", a.ops)
+	mux.HandleFunc("POST /admin/ops", a.ops)
 	mux.HandleFunc("GET /admin/login", a.handleAdminLoginGet)
 	mux.HandleFunc("POST /admin/login", a.handleAdminLoginPost)
 	mux.HandleFunc("POST /admin/logout", a.handleAdminLogout)
@@ -2361,7 +2364,7 @@ func parseAdminTemplates() (map[string]*template.Template, error) {
 	names := []string{"admin_login.html", "admin.html"}
 	out := make(map[string]*template.Template, len(names))
 	for _, n := range names {
-		t, err := template.New(n).Funcs(funcs).ParseFS(embeddedFS, "templates/"+n)
+		t, err := template.New(n).Funcs(funcs).ParseFS(embeddedFS, "templates/"+n, "templates/ops.html")
 		if err != nil {
 			return nil, err
 		}
