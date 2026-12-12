@@ -1,6 +1,6 @@
 {{define "content"}}
 <section class="page-hero-banner">
-  <div class="banner-overlay-text">AI时代引领行业未来</div>
+  <div class="banner-overlay-text">{{if .Settings.Pages.BannerText}}{{.Settings.Pages.BannerText}}{{else}}AI时代引领行业未来{{end}}</div>
 </section>
 
 <main class="container single-page-main">
@@ -27,6 +27,7 @@
     <div class="page-center-body">
       {{if eq .PageKey "send"}}
       <h1 class="box-title">申请收录</h1>
+      {{if .Settings.Pages.SendIntroHTML}}<div class="page-rich">{{safeHTML .Settings.Pages.SendIntroHTML}}</div>{{end}}
       {{if .FormError}}<div class="alert-box alert-err">{{.FormError}}</div>{{end}}
       {{if .FormOK}}<div class="alert-box alert-ok">{{.FormOK}}</div>{{end}}
       <form method="post" action="/send.html" class="send-form">
@@ -44,6 +45,7 @@
 
       {{else if eq .PageKey "idea"}}
       <h1 class="box-title">意见反馈</h1>
+      {{if .Settings.Pages.IdeaIntroHTML}}<div class="page-rich">{{safeHTML .Settings.Pages.IdeaIntroHTML}}</div>{{end}}
       {{if .FormError}}<div class="alert-box alert-err">{{.FormError}}</div>{{end}}
       {{if .FormOK}}<div class="alert-box alert-ok">{{.FormOK}}</div>{{end}}
       <form method="post" action="/idea.html" class="send-form">
@@ -58,35 +60,18 @@
 
       {{else if eq .PageKey "ad"}}
       <h1 class="box-title">广告合作</h1>
-      <p class="page-p">技术导航站长期聚焦技术教程、站长工具与效率资源导航，支持首页品牌展示与精准流量推荐合作。</p>
-      <table class="ad-price-table">
-        <thead>
-          <tr><th>展示位置</th><th>规格说明</th><th>月度参考价</th></tr>
-        </thead>
-        <tbody>
-          <tr><td>首页头部横幅位</td><td>三列通栏图片展示，支持跳转统计</td><td>500 元/月</td></tr>
-          <tr><td>首页第一推荐区（1-2排）</td><td>含图标、站名与两行简介（10席）</td><td>400 元/月</td></tr>
-          <tr><td>首页精选区（3-5排）</td><td>独立灰底卡片推荐（15席）</td><td>300 元/月</td></tr>
-          <tr><td>分类目录置顶位</td><td>对应分类顶部优先展示</td><td>200 元/月</td></tr>
-        </tbody>
-      </table>
-      <p class="page-p">商务洽谈请联系站长 QQ：<strong>6595504</strong>（请注明来意与目标站点域名）。</p>
+      <div class="page-rich">{{safeHTML .Settings.Pages.AdHTML}}</div>
 
       {{else}}
       <h1 class="box-title">关于我们</h1>
-      <p class="page-p">技术导航站致力于为开发者、站长与互联网效率爱好者提供纯净、可靠、即搜即达的网址导航服务。</p>
-      <p class="page-p">站点涵盖资源、权益、个性、导航、下载、新闻、论坛、设计、AIGC、直播、学习、游戏、购物、IDC、站长、影视、小说、动漫、音乐与其他共 20 个大类，并内置常用站长及效率在线工具。</p>
-      <p class="page-p">欢迎优质站点通过「申请收录」提交审核，共同维护清爽高效的互联网索引环境。</p>
+      <div class="page-rich">{{safeHTML .Settings.Pages.AboutHTML}}</div>
       {{end}}
     </div>
 
     <aside class="page-right-note">
       <div class="rules-card">
-        <h3>收录条件：</h3>
-        <p>1、百度权重1以上，日流量300IP以上</p>
-        <p>2、正规网站，不违反法律的</p>
-        <p>3、已将导航站(www.daohangzhan.com)添加友链的</p>
-        <p>4、不能是新网站，网站内容也不能不完善</p>
+        <h3>{{if .Settings.Pages.RulesTitle}}{{.Settings.Pages.RulesTitle}}{{else}}收录条件：{{end}}</h3>
+        <div class="rules-rich">{{safeHTML .Settings.Pages.RulesHTML}}</div>
       </div>
     </aside>
   </div>

@@ -130,6 +130,9 @@ type AdminPageData struct {
 	CrawlLogs        []CrawlLog
 	ResourceChannels []ResourceChannel
 	R2HasSecret      bool
+	SitemapInfo      SitemapStatus
+	GoldSpotsForm    []GoldSpotItem
+	HomeBannersForm  []HomeBanner
 }
 
 func (a *App) registerAdminRoutes(mux *http.ServeMux) {
@@ -158,11 +161,17 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /admin/content", a.handleAdminContent)
 	mux.HandleFunc("POST /admin/articles/save", a.handleAdminArticlesSave)
+	mux.HandleFunc("POST /admin/articles/views", a.handleAdminArticleViewsSave)
 	mux.HandleFunc("POST /admin/articles/delete", a.handleAdminArticlesDelete)
 	mux.HandleFunc("POST /admin/softwares/save", a.handleAdminSoftwaresSave)
+	mux.HandleFunc("POST /admin/softwares/views", a.handleAdminSoftwareViewsSave)
 	mux.HandleFunc("POST /admin/softwares/delete", a.handleAdminSoftwaresDelete)
 	mux.HandleFunc("POST /admin/channels/save", a.handleAdminChannelsSave)
 	mux.HandleFunc("POST /admin/channels/delete", a.handleAdminChannelsDelete)
+
+	mux.HandleFunc("GET /admin/pages", a.handleAdminPages)
+	mux.HandleFunc("POST /admin/pages/promo", a.handleAdminPromoSave)
+	mux.HandleFunc("POST /admin/pages/content", a.handleAdminSinglePagesSave)
 
 	mux.HandleFunc("GET /admin/crawler", a.handleAdminCrawler)
 	mux.HandleFunc("POST /admin/crawler/sources/save", a.handleAdminCrawlerSave)
@@ -186,6 +195,8 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/settings/admin-path", a.handleAdminPathSave)
 	mux.HandleFunc("POST /admin/settings/footer", a.handleAdminFooterSave)
 	mux.HandleFunc("POST /admin/settings/r2", a.handleAdminR2Save)
+	mux.HandleFunc("POST /admin/settings/sitemap", a.handleAdminSitemapSave)
+	mux.HandleFunc("POST /admin/settings/sitemap/rebuild", a.handleAdminSitemapRebuild)
 	mux.HandleFunc("POST /admin/settings/password", a.handleAdminPasswordSave)
 	mux.HandleFunc("POST /admin/api/r2/upload", a.handleAdminR2Upload)
 }
@@ -441,6 +452,11 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 	sw, _ := strconv.Atoi(r.FormValue("sogou_weight"))
 	gw, _ := strconv.Atoi(r.FormValue("google_weight"))
 
+	todayClicks, _ := strconv.Atoi(r.FormValue("today_clicks"))
+	monthClicks, _ := strconv.Atoi(r.FormValue("month_clicks"))
+	totalClicks, _ := strconv.Atoi(r.FormValue("total_clicks"))
+	applyClicks := r.FormValue("clicks_set") == "1"
+
 	site := Site{
 		ID:            id,
 		CategoryID:    catID,
@@ -457,11 +473,14 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 		Rating:        rating,
 		Language:      strings.TrimSpace(r.FormValue("language")),
 		QQ:            strings.TrimSpace(r.FormValue("qq")),
+		TodayClicks:   todayClicks,
+		MonthClicks:   monthClicks,
+		TotalClicks:   totalClicks,
 		BaiduWeight:   bw,
 		SogouWeight:   sw,
 		GoogleWeight:  gw,
 	}
-	saved, err := a.store.SaveSite(site)
+	saved, err := a.store.SaveSite(site, applyClicks)
 	if err != nil {
 		a.adminRedirect(w, r, "/admin/sites", "", err.Error())
 		return
@@ -654,19 +673,36 @@ func (a *App) handleAdminArticlesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, _ := strconv.Atoi(r.FormValue("kind"))
-	art, err := a.store.AddArticle(
+	views, _ := strconv.Atoi(r.FormValue("views"))
+	art, err := a.store.AddArticleWithOptions(
 		kind,
 		r.FormValue("source_name"),
 		r.FormValue("badge"),
 		r.FormValue("title"),
 		r.FormValue("summary"),
 		r.FormValue("content"),
+		r.FormValue("content_html"),
+		views,
 	)
 	if err != nil {
 		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
 	a.adminRedirect(w, r, "/admin/content", "文章「"+art.Title+"」发布成功", "")
+}
+
+func (a *App) handleAdminArticleViewsSave(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
+	views, _ := strconv.Atoi(r.FormValue("views"))
+	if err := a.store.UpdateArticleViews(id, views); err != nil {
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/content", "文章点击量已更新", "")
 }
 
 func (a *App) handleAdminArticlesDelete(w http.ResponseWriter, r *http.Request) {
@@ -698,12 +734,27 @@ func (a *App) handleAdminSoftwaresSave(w http.ResponseWriter, r *http.Request) {
 		r.FormValue("is_third_party"),
 		r.FormValue("source_name"),
 		r.FormValue("external_url"),
+		r.FormValue("views"),
 	)
 	if err != nil {
 		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
 	}
 	a.adminRedirect(w, r, "/admin/content", "软件「"+sw.Name+"」已发布", "")
+}
+
+func (a *App) handleAdminSoftwareViewsSave(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
+	views, _ := strconv.Atoi(r.FormValue("views"))
+	if err := a.store.UpdateSoftwareViews(id, views); err != nil {
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/content", "软件点击量已更新", "")
 }
 
 func (a *App) handleAdminSoftwaresDelete(w http.ResponseWriter, r *http.Request) {
@@ -818,7 +869,170 @@ func (a *App) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	data := a.baseAdminData(r, sess, "settings", "系统设置 - 技术导航后台")
 	data.R2HasSecret = data.Settings.R2.SecretAccessKey != ""
+	if a.sitemap != nil {
+		data.SitemapInfo = a.sitemap.Status()
+	}
 	a.renderAdmin(w, "admin.html", data)
+}
+
+func (a *App) handleAdminPages(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	data := a.baseAdminData(r, sess, "pages", "运营位与单页管理 - 技术导航后台")
+	spots := append([]GoldSpotItem(nil), data.Settings.GoldSpots...)
+	if len(spots) == 0 {
+		topSites := a.store.SitesBySection("top")
+		for i := 0; i < len(topSites) && i < 6; i++ {
+			s := topSites[i]
+			spots = append(spots, GoldSpotItem{
+				Name:    s.Name,
+				Desc:    s.Desc,
+				URL:     s.URL,
+				IconURL: fmt.Sprintf("/favicon/%d", s.ID),
+				SiteID:  s.ID,
+			})
+		}
+	}
+	for len(spots) < 6 {
+		spots = append(spots, GoldSpotItem{})
+	}
+	banners := append([]HomeBanner(nil), data.Settings.HomeBanners...)
+	styles := []string{"blue", "center", "red"}
+	for len(banners) < 3 {
+		banners = append(banners, HomeBanner{LinkURL: "/ad.html", Style: styles[len(banners)%3]})
+	}
+	data.GoldSpotsForm = spots[:6]
+	data.HomeBannersForm = banners[:3]
+	a.renderAdmin(w, "admin.html", data)
+}
+
+func (a *App) handleAdminPromoSave(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	sNames := r.Form["spot_name"]
+	sDescs := r.Form["spot_desc"]
+	sURLs := r.Form["spot_url"]
+	sIcons := r.Form["spot_icon"]
+	sIDs := r.Form["spot_site_id"]
+	var spots []GoldSpotItem
+	for i := 0; i < len(sNames) && i < len(sURLs); i++ {
+		desc := ""
+		if i < len(sDescs) {
+			desc = sDescs[i]
+		}
+		ico := ""
+		if i < len(sIcons) {
+			ico = sIcons[i]
+		}
+		sid := 0
+		if i < len(sIDs) {
+			sid, _ = strconv.Atoi(sIDs[i])
+		}
+		spots = append(spots, GoldSpotItem{
+			Name:    sNames[i],
+			Desc:    desc,
+			URL:     sURLs[i],
+			IconURL: ico,
+			SiteID:  sid,
+		})
+	}
+
+	bImgs := r.Form["banner_image"]
+	bLinks := r.Form["banner_link"]
+	bTitles := r.Form["banner_title"]
+	bSubs := r.Form["banner_subtitle"]
+	bTags := r.Form["banner_tag"]
+	bStyles := r.Form["banner_style"]
+	bNewTabs := r.Form["banner_newtab"]
+	var banners []HomeBanner
+	for i := 0; i < 3 && i < len(bLinks); i++ {
+		get := func(arr []string) string {
+			if i < len(arr) {
+				return arr[i]
+			}
+			return ""
+		}
+		nt := get(bNewTabs) == "1" || get(bNewTabs) == "true"
+		banners = append(banners, HomeBanner{
+			ImageURL: get(bImgs),
+			LinkURL:  get(bLinks),
+			Title:    get(bTitles),
+			SubTitle: get(bSubs),
+			Tag:      get(bTags),
+			Style:    get(bStyles),
+			NewTab:   nt,
+		})
+	}
+
+	if err := a.store.UpdateHomePromo(
+		r.FormValue("gold_spot_label"),
+		r.FormValue("gold_spot_action_text"),
+		r.FormValue("gold_spot_action_url"),
+		spots,
+		banners,
+	); err != nil {
+		a.adminRedirect(w, r, "/admin/pages", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/pages", "首页黄金推荐位与三列广告位配置已保存并生效", "")
+}
+
+func (a *App) handleAdminSinglePagesSave(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	err := a.store.UpdateSinglePages(SinglePageConfig{
+		BannerText:    r.FormValue("banner_text"),
+		AboutHTML:     r.FormValue("about_html"),
+		AdHTML:        r.FormValue("ad_html"),
+		SendIntroHTML: r.FormValue("send_intro_html"),
+		IdeaIntroHTML: r.FormValue("idea_intro_html"),
+		RulesTitle:    r.FormValue("rules_title"),
+		RulesHTML:     r.FormValue("rules_html"),
+	})
+	if err != nil {
+		a.adminRedirect(w, r, "/admin/pages", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/pages", "单页图文内容与右侧收录条件已保存并立即生效", "")
+}
+
+func (a *App) handleAdminSitemapSave(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	intervalMin, _ := strconv.Atoi(r.FormValue("sitemap_interval_min"))
+	if err := a.store.UpdateSitemapConfig(intervalMin, r.FormValue("sitemap_base_url")); err != nil {
+		a.adminRedirect(w, r, "/admin/settings", "", err.Error())
+		return
+	}
+	if a.sitemap != nil {
+		_, _, _ = a.sitemap.RebuildNow("")
+	}
+	a.adminRedirect(w, r, "/admin/settings", "网站地图定时更新配置已保存并立即重建", "")
+}
+
+func (a *App) handleAdminSitemapRebuild(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	if a.sitemap == nil {
+		a.adminRedirect(w, r, "/admin/settings", "", "网站地图服务未初始化")
+		return
+	}
+	cnt, _, err := a.sitemap.RebuildNow("")
+	if err != nil {
+		a.adminRedirect(w, r, "/admin/settings", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/settings", fmt.Sprintf("网站地图已重建完成，共收录 %d 条链接", cnt), "")
 }
 
 func (a *App) handleAdminSettingsSave(w http.ResponseWriter, r *http.Request) {

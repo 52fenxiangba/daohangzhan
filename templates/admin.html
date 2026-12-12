@@ -24,6 +24,7 @@
         {{if gt .PendingSubs 0}}<em class="adm-badge">{{.PendingSubs}}</em>{{end}}
       </a>
       <a href="{{$.AdminBase}}/content" class="adm-nav-link {{if eq .Section "content"}}active{{end}}">文章与软件</a>
+      <a href="{{$.AdminBase}}/pages" class="adm-nav-link {{if eq .Section "pages"}}active{{end}}">运营位与单页</a>
       <a href="{{$.AdminBase}}/crawler" class="adm-nav-link {{if eq .Section "crawler"}}active{{end}}">
         <span>资源抓取监控</span>
         <em class="adm-badge adm-badge-ok">{{.Stats.ActiveCrawlSources}}/{{.Stats.CrawlSourceCount}}</em>
@@ -142,6 +143,10 @@
           </select>
         </label>
         <label>站长 QQ<input type="text" name="qq" value="{{if .EditSite}}{{.EditSite.QQ}}{{else}}6595504{{end}}"></label>
+        <input type="hidden" name="clicks_set" value="1">
+        <label>初始/今日点击量<input type="number" name="today_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TodayClicks}}{{else}}1{{end}}"></label>
+        <label>初始/本月点击量<input type="number" name="month_clicks" min="0" value="{{if .EditSite}}{{.EditSite.MonthClicks}}{{else}}1{{end}}"></label>
+        <label>初始/累计点击量<input type="number" name="total_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TotalClicks}}{{else}}1{{end}}"></label>
         <div class="adm-span-2 adm-ico-field">
           <span>平台真实 ICO 图标（留空自动抓取，或点击右侧实时获取并缓存）</span>
           <div class="adm-ico-row">
@@ -393,8 +398,30 @@
           <label>栏目来源（填「技术导航」或自定义站内目录名）<input type="text" name="source_name" value="技术导航"></label>
           <label>标签（如：技术导航 / 站内原创 / 第三方）<input type="text" name="badge" value="技术导航"></label>
           <label>文章标题 *<input type="text" name="title" required></label>
-          <label>导读摘要<input type="text" name="summary"></label>
-          <label>正文内容<textarea name="content" rows="4"></textarea></label>
+          <div class="adm-inline-pair">
+            <label style="flex:2;">导读摘要<input type="text" name="summary"></label>
+            <label style="flex:1;">初始围观/点击量<input type="number" name="views" min="1" value="1"></label>
+          </div>
+          <label>图文正文（支持排版、表格与本地上传/转存插图）</label>
+          <div class="adm-rte-wrap" data-rte="article">
+            <div class="adm-rte-toolbar">
+              <button type="button" class="adm-rte-btn" data-cmd="bold" title="加粗"><b>B</b></button>
+              <button type="button" class="adm-rte-btn" data-cmd="italic" title="斜体"><i>I</i></button>
+              <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="H2">H2</button>
+              <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="H3">H3</button>
+              <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="P">正文</button>
+              <button type="button" class="adm-rte-btn" data-cmd="insertUnorderedList">• 列表</button>
+              <button type="button" class="adm-rte-btn" data-cmd="insertOrderedList">1. 列表</button>
+              <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="BLOCKQUOTE">引用</button>
+              <button type="button" class="adm-rte-btn" data-action="link">插入链接</button>
+              <button type="button" class="adm-rte-btn" data-action="table">插入表格</button>
+              <button type="button" class="adm-rte-btn adm-rte-upload" data-action="upload-img">上传图片</button>
+              <button type="button" class="adm-rte-btn" data-action="url-img">网络图转存</button>
+              <button type="button" class="adm-rte-btn" data-action="source">HTML源码</button>
+            </div>
+            <div class="adm-rte-editor" contenteditable="true" data-placeholder="在此输入文章正文，可直接粘贴排版内容或点击「上传图片」插图..."></div>
+            <textarea name="content_html" class="adm-rte-source" rows="8" style="display:none;"></textarea>
+          </div>
           <button type="submit" class="adm-btn adm-btn-primary">发布文章</button>
         </form>
       </div>
@@ -415,6 +442,7 @@
           <div class="adm-inline-pair">
             <label style="flex:1;">版本号<input type="text" name="version" placeholder="v1.0.0"></label>
             <label style="flex:1;">安装包大小<input type="text" name="size" placeholder="45.2 MB"></label>
+            <label style="flex:1;">初始浏览量<input type="number" name="views" min="1" value="1"></label>
           </div>
           <label>官方下载地址 *<input type="text" name="download_url" placeholder="https://..." required></label>
           <label>原文/来源地址（第三方软件选填）<input type="url" name="external_url" placeholder="https://..."></label>
@@ -428,13 +456,21 @@
     <section class="adm-panel">
       <h2>已发布文章 ({{len .Articles}})</h2>
       <table class="adm-table">
-        <thead><tr><th>ID</th><th>来源</th><th>标题</th><th>日期</th><th>操作</th></tr></thead>
+        <thead><tr><th>ID</th><th>来源</th><th>标题</th><th>围观/点击量</th><th>日期</th><th>操作</th></tr></thead>
         <tbody>
           {{range .Articles}}
           <tr>
             <td>#{{.ID}}</td>
             <td>{{.SourceName}} [{{.Badge}}]</td>
             <td>{{.Title}}</td>
+            <td>
+              <form method="post" action="{{$.AdminBase}}/articles/views" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="number" name="views" min="0" value="{{.Views}}" class="adm-input-sm" style="width:82px;">
+                <button type="submit" class="adm-btn-xs">改量</button>
+              </form>
+            </td>
             <td>{{.FullTime}}</td>
             <td>
               <form method="post" action="{{$.AdminBase}}/articles/delete" class="adm-inline-form">
@@ -452,13 +488,21 @@
     <section class="adm-panel">
       <h2>实用软件列表 ({{len .Softwares}})</h2>
       <table class="adm-table">
-        <thead><tr><th>ID</th><th>软件名称</th><th>版本 / 大小</th><th>更新日期</th><th>操作</th></tr></thead>
+        <thead><tr><th>ID</th><th>软件名称</th><th>版本 / 大小</th><th>浏览量</th><th>更新日期</th><th>操作</th></tr></thead>
         <tbody>
           {{range .Softwares}}
           <tr>
             <td>#{{.ID}}</td>
             <td>{{.Name}}</td>
             <td>{{.Version}} · {{.Size}}</td>
+            <td>
+              <form method="post" action="{{$.AdminBase}}/softwares/views" class="adm-inline-form">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="id" value="{{.ID}}">
+                <input type="number" name="views" min="0" value="{{.Views}}" class="adm-input-sm" style="width:82px;">
+                <button type="submit" class="adm-btn-xs">改量</button>
+              </form>
+            </td>
             <td>{{.Date}}</td>
             <td>
               <form method="post" action="{{$.AdminBase}}/softwares/delete" class="adm-inline-form">
@@ -471,6 +515,162 @@
           {{end}}
         </tbody>
       </table>
+    </section>
+
+    {{else if eq .Section "pages"}}
+    <section class="adm-panel">
+      <h2>首页「黄金推荐位」与「三列图片广告位」自助管理</h2>
+      <form method="post" action="{{$.AdminBase}}/pages/promo" class="adm-form-stack" id="promoForm">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <div class="adm-form-grid">
+          <label>推荐区标题<input type="text" name="gold_spot_label" value="{{if .Settings.GoldSpotLabel}}{{.Settings.GoldSpotLabel}}{{else}}黄金推荐位{{end}}"></label>
+          <label>右侧按钮文案<input type="text" name="gold_spot_action_text" value="{{if .Settings.GoldSpotActionText}}{{.Settings.GoldSpotActionText}}{{else}}我也想出现在这里{{end}}"></label>
+          <label class="adm-span-2">右侧按钮跳转链接<input type="text" name="gold_spot_action_url" value="{{if .Settings.GoldSpotActionURL}}{{.Settings.GoldSpotActionURL}}{{else}}/send.html{{end}}"></label>
+        </div>
+
+        <h3 style="margin:10px 0 4px;font-size:14px;">黄金推荐位（6 席，清空某行名称和链接可隐藏该席）</h3>
+        <table class="adm-table">
+          <thead><tr><th>#</th><th>站点名称</th><th>简短介绍</th><th>跳转链接</th><th>图标地址（支持本地上传）</th></tr></thead>
+          <tbody>
+            {{range $i, $sp := .GoldSpotsForm}}
+            <tr>
+              <td>{{add $i 1}}<input type="hidden" name="spot_site_id" value="{{$sp.SiteID}}"></td>
+              <td><input type="text" name="spot_name" value="{{$sp.Name}}" class="adm-input-sm" style="width:120px;"></td>
+              <td><input type="text" name="spot_desc" value="{{$sp.Desc}}" class="adm-input-sm" style="width:100%;"></td>
+              <td><input type="text" name="spot_url" value="{{$sp.URL}}" class="adm-input-sm" style="width:190px;" placeholder="https://..."></td>
+              <td>
+                <div class="adm-inline-row" style="gap:6px;">
+                  <input type="text" name="spot_icon" value="{{$sp.IconURL}}" class="adm-input-sm adm-upload-target" style="min-width:160px;" placeholder="https:// 或 /media/...">
+                  <button type="button" class="adm-btn-xs adm-upload-asset-btn">上传图标</button>
+                </div>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+
+        <h3 style="margin:14px 0 4px;font-size:14px;">顶部三列横幅广告位（3 席，上传图片后自动按满宽图片广告展示；留空图片则保留文字横幅）</h3>
+        <table class="adm-table">
+          <thead><tr><th>广告位</th><th>图片地址（可一键上传至 R2/本地）</th><th>跳转链接 &amp; 风格</th><th>备用标题 / 副标题 / 标签</th></tr></thead>
+          <tbody>
+            {{range $i, $bn := .HomeBannersForm}}
+            <tr>
+              <td>第 {{add $i 1}} 列</td>
+              <td>
+                <div class="adm-inline-row" style="gap:6px;">
+                  <input type="text" name="banner_image" value="{{$bn.ImageURL}}" class="adm-input-sm adm-upload-target" style="min-width:190px;" placeholder="留空使用默认渐变样式，或上传图片">
+                  <button type="button" class="adm-btn-xs adm-upload-asset-btn">上传图片</button>
+                </div>
+                {{if $bn.ImageURL}}<img src="{{$bn.ImageURL}}" alt="预览" style="margin-top:6px;height:36px;max-width:180px;border-radius:4px;object-fit:cover;border:1px solid #e2e8f0;">{{end}}
+              </td>
+              <td>
+                <input type="text" name="banner_link" value="{{$bn.LinkURL}}" class="adm-input-sm" style="width:100%;margin-bottom:6px;" placeholder="https:// 或 /ad.html">
+                <div class="adm-inline-row" style="gap:6px;">
+                  <select name="banner_style" class="adm-select-xs">
+                    <option value="blue" {{if eq $bn.Style "blue"}}selected{{end}}>蓝白风格</option>
+                    <option value="center" {{if eq $bn.Style "center"}}selected{{end}}>居中渐变</option>
+                    <option value="red" {{if eq $bn.Style "red"}}selected{{end}}>红粉风格</option>
+                  </select>
+                  <select name="banner_newtab" class="adm-select-xs">
+                    <option value="1" {{if $bn.NewTab}}selected{{end}}>新窗口</option>
+                    <option value="0" {{if not $bn.NewTab}}selected{{end}}>当前页</option>
+                  </select>
+                </div>
+              </td>
+              <td>
+                <input type="text" name="banner_title" value="{{$bn.Title}}" class="adm-input-sm" style="width:100%;margin-bottom:4px;" placeholder="标题">
+                <input type="text" name="banner_subtitle" value="{{$bn.SubTitle}}" class="adm-input-sm" style="width:100%;margin-bottom:4px;" placeholder="域名 / 胶囊文字">
+                <input type="text" name="banner_tag" value="{{$bn.Tag}}" class="adm-input-sm" style="width:100%;" placeholder="右侧小字描述">
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+        <div><button type="submit" class="adm-btn adm-btn-primary">保存黄金推荐位与广告位</button></div>
+      </form>
+    </section>
+
+    <section class="adm-panel">
+      <h2>单页内容与右侧「收录条件」可视化编辑</h2>
+      <form method="post" action="{{$.AdminBase}}/pages/content" class="adm-form-stack">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <div class="adm-form-grid">
+          <label class="adm-span-2">单页顶部横幅标语<input type="text" name="banner_text" value="{{.Settings.Pages.BannerText}}"></label>
+          <label class="adm-span-2">右侧卡片标题（如：收录条件：）<input type="text" name="rules_title" value="{{.Settings.Pages.RulesTitle}}"></label>
+        </div>
+
+        <label>右侧「收录条件」内容（支持富文本排版）</label>
+        <div class="adm-rte-wrap">
+          <div class="adm-rte-toolbar">
+            <button type="button" class="adm-rte-btn" data-cmd="bold"><b>B</b></button>
+            <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="P">段落</button>
+            <button type="button" class="adm-rte-btn" data-cmd="insertOrderedList">1. 列表</button>
+            <button type="button" class="adm-rte-btn" data-action="link">链接</button>
+            <button type="button" class="adm-rte-btn" data-action="source">HTML源码</button>
+          </div>
+          <div class="adm-rte-editor adm-rte-sm" contenteditable="true"></div>
+          <textarea name="rules_html" class="adm-rte-source" rows="4" style="display:none;">{{.Settings.Pages.RulesHTML}}</textarea>
+        </div>
+
+        <label>「关于我们」(/about.html) 页面正文</label>
+        <div class="adm-rte-wrap">
+          <div class="adm-rte-toolbar">
+            <button type="button" class="adm-rte-btn" data-cmd="bold"><b>B</b></button>
+            <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="H3">H3</button>
+            <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="P">段落</button>
+            <button type="button" class="adm-rte-btn" data-cmd="insertUnorderedList">• 列表</button>
+            <button type="button" class="adm-rte-btn" data-action="link">链接</button>
+            <button type="button" class="adm-rte-btn adm-rte-upload" data-action="upload-img">上传图片</button>
+            <button type="button" class="adm-rte-btn" data-action="source">HTML源码</button>
+          </div>
+          <div class="adm-rte-editor" contenteditable="true"></div>
+          <textarea name="about_html" class="adm-rte-source" rows="5" style="display:none;">{{.Settings.Pages.AboutHTML}}</textarea>
+        </div>
+
+        <label>「广告合作」(/ad.html) 页面正文（支持表格与图片）</label>
+        <div class="adm-rte-wrap">
+          <div class="adm-rte-toolbar">
+            <button type="button" class="adm-rte-btn" data-cmd="bold"><b>B</b></button>
+            <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="H3">H3</button>
+            <button type="button" class="adm-rte-btn" data-cmd="formatBlock" data-val="P">段落</button>
+            <button type="button" class="adm-rte-btn" data-action="table">插入表格</button>
+            <button type="button" class="adm-rte-btn" data-action="link">链接</button>
+            <button type="button" class="adm-rte-btn adm-rte-upload" data-action="upload-img">上传图片</button>
+            <button type="button" class="adm-rte-btn" data-action="source">HTML源码</button>
+          </div>
+          <div class="adm-rte-editor" contenteditable="true"></div>
+          <textarea name="ad_html" class="adm-rte-source" rows="6" style="display:none;">{{.Settings.Pages.AdHTML}}</textarea>
+        </div>
+
+        <div class="adm-grid-2">
+          <div>
+            <label>「申请收录」(/send.html) 表单上方说明（选填）</label>
+            <div class="adm-rte-wrap">
+              <div class="adm-rte-toolbar">
+                <button type="button" class="adm-rte-btn" data-cmd="bold"><b>B</b></button>
+                <button type="button" class="adm-rte-btn" data-action="link">链接</button>
+                <button type="button" class="adm-rte-btn" data-action="source">源码</button>
+              </div>
+              <div class="adm-rte-editor adm-rte-sm" contenteditable="true"></div>
+              <textarea name="send_intro_html" class="adm-rte-source" rows="3" style="display:none;">{{.Settings.Pages.SendIntroHTML}}</textarea>
+            </div>
+          </div>
+          <div>
+            <label>「意见反馈」(/idea.html) 表单上方说明（选填）</label>
+            <div class="adm-rte-wrap">
+              <div class="adm-rte-toolbar">
+                <button type="button" class="adm-rte-btn" data-cmd="bold"><b>B</b></button>
+                <button type="button" class="adm-rte-btn" data-action="link">链接</button>
+                <button type="button" class="adm-rte-btn" data-action="source">源码</button>
+              </div>
+              <div class="adm-rte-editor adm-rte-sm" contenteditable="true"></div>
+              <textarea name="idea_intro_html" class="adm-rte-source" rows="3" style="display:none;">{{.Settings.Pages.IdeaIntroHTML}}</textarea>
+            </div>
+          </div>
+        </div>
+
+        <div><button type="submit" class="adm-btn adm-btn-primary">保存单页与收录条件</button></div>
+      </form>
     </section>
 
     {{else if eq .Section "crawler"}}
@@ -895,6 +1095,31 @@
         <div id="r2TestUploadHint" class="adm-ico-hint" style="margin-top:6px;"></div>
       </div>
     </section>
+
+    <section class="adm-panel">
+      <div class="adm-panel-head">
+        <h2>网站地图 (sitemap.xml) 定时自动更新</h2>
+        <form method="post" action="{{$.AdminBase}}/settings/sitemap/rebuild" class="adm-inline-form">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <button type="submit" class="adm-btn adm-btn-primary">立即重建网站地图</button>
+        </form>
+      </div>
+      <div class="adm-url-sub" style="max-width:none;margin-bottom:12px;">
+        当前收录 URL：<strong>{{.SitemapInfo.URLCount}}</strong> 条 · 上次生成：<strong>{{.SitemapInfo.LastUpdated}}</strong> · 下次计划更新：<strong>{{.SitemapInfo.NextUpdate}}</strong> · 访问地址：<a href="/sitemap.xml" target="_blank">/sitemap.xml</a>
+      </div>
+      <form method="post" action="{{$.AdminBase}}/settings/sitemap" class="adm-form-grid">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label>自动更新周期（分钟，最小 5 分钟）
+          <input type="number" name="sitemap_interval_min" min="5" max="10080" value="{{.SitemapInfo.IntervalMin}}" required>
+        </label>
+        <label class="adm-span-2">线上规范主域名（选填，例如 https://www.daohangzhan.com；留空自动识别请求域名）
+          <input type="url" name="sitemap_base_url" value="{{.SitemapInfo.BaseURL}}" placeholder="https://www.yourdomain.com">
+        </label>
+        <div class="adm-form-actions">
+          <button type="submit" class="adm-btn">保存自动更新配置</button>
+        </div>
+      </form>
+    </section>
     {{end}}
   </main>
 
@@ -1111,6 +1336,135 @@
           .finally(function () { testBtn.disabled = false; });
       });
     }
+
+    // 内置可视化富文本编辑器 + 图片上传（复用 /api/r2/upload 自动传 R2/本地）
+    var adminBase = document.body.getAttribute("data-admin-base") || "/admin";
+    var pageCSRFEl = document.querySelector('input[name="csrf_token"]');
+    var pageCSRF = pageCSRFEl ? pageCSRFEl.value : "";
+
+    function uploadFileToMedia(file, cb) {
+      var fd = new FormData();
+      fd.append("csrf_token", pageCSRF);
+      fd.append("file", file);
+      fetch(adminBase + "/api/r2/upload", { method: "POST", body: fd })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { cb(d); })
+        .catch(function () { cb({ ok: false, error: "上传请求失败" }); });
+    }
+
+    function pickAndUploadImage(cb) {
+      var inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = "image/*";
+      inp.onchange = function () {
+        if (!inp.files || !inp.files[0]) return;
+        uploadFileToMedia(inp.files[0], cb);
+      };
+      inp.click();
+    }
+
+    document.querySelectorAll(".adm-upload-asset-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = btn.closest("tr") || btn.parentElement;
+        var targetInput = row ? row.querySelector(".adm-upload-target") : null;
+        if (!targetInput) return;
+        pickAndUploadImage(function (d) {
+          if (d && d.ok && d.url) {
+            targetInput.value = d.url;
+          } else {
+            alert("图片上传失败：" + ((d && d.error) || "未知错误"));
+          }
+        });
+      });
+    });
+
+    document.querySelectorAll(".adm-rte-wrap").forEach(function (wrap) {
+      var editor = wrap.querySelector(".adm-rte-editor");
+      var source = wrap.querySelector(".adm-rte-source");
+      var toolbar = wrap.querySelector(".adm-rte-toolbar");
+      if (!editor || !source || !toolbar) return;
+
+      if (source.value.trim() !== "") {
+        editor.innerHTML = source.value;
+      }
+      var syncToSource = function () {
+        if (source.style.display === "none") {
+          source.value = editor.innerHTML;
+        }
+      };
+      editor.addEventListener("input", syncToSource);
+      var form = wrap.closest("form");
+      if (form) {
+        form.addEventListener("submit", syncToSource);
+      }
+
+      toolbar.addEventListener("click", function (e) {
+        var btn = e.target.closest(".adm-rte-btn");
+        if (!btn) return;
+        var cmd = btn.getAttribute("data-cmd");
+        var val = btn.getAttribute("data-val");
+        var action = btn.getAttribute("data-action");
+        if (cmd) {
+          editor.focus();
+          document.execCommand(cmd, false, val || null);
+          syncToSource();
+          return;
+        }
+        if (action === "link") {
+          var href = prompt("请输入链接地址（https:// 或 /...）：", "https://");
+          if (href) {
+            editor.focus();
+            document.execCommand("createLink", false, href);
+            syncToSource();
+          }
+        } else if (action === "table") {
+          editor.focus();
+          document.execCommand("insertHTML", false, '<table class="ad-price-table"><thead><tr><th>栏目</th><th>说明</th></tr></thead><tbody><tr><td>示例行</td><td>填写内容</td></tr></tbody></table><p></p>');
+          syncToSource();
+        } else if (action === "upload-img") {
+          pickAndUploadImage(function (d) {
+            if (d && d.ok && d.url) {
+              editor.focus();
+              document.execCommand("insertHTML", false, '<p><img src="' + d.url + '" alt="配图"></p>');
+              syncToSource();
+            } else {
+              alert("图片上传失败：" + ((d && d.error) || "未知错误"));
+            }
+          });
+        } else if (action === "url-img") {
+          var imgURL = prompt("请输入远程图片 URL（自动转存至 R2 / 本地图床）：", "https://");
+          if (!imgURL) return;
+          var p = new URLSearchParams();
+          p.set("csrf_token", pageCSRF);
+          p.set("image_url", imgURL);
+          fetch(adminBase + "/api/r2/upload", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: p.toString()
+          }).then(function (r) { return r.json(); }).then(function (d) {
+            if (d && d.ok && d.url) {
+              editor.focus();
+              document.execCommand("insertHTML", false, '<p><img src="' + d.url + '" alt="配图"></p>');
+              syncToSource();
+            } else {
+              alert("网络图转存失败：" + ((d && d.error) || "未知错误"));
+            }
+          });
+        } else if (action === "source") {
+          if (source.style.display === "none") {
+            source.value = editor.innerHTML;
+            editor.style.display = "none";
+            source.style.display = "block";
+            btn.classList.add("active");
+          } else {
+            editor.innerHTML = source.value;
+            source.style.display = "none";
+            editor.style.display = "block";
+            btn.classList.remove("active");
+          }
+        }
+      });
+    });
   })();
   </script>
 </body>

@@ -49,6 +49,7 @@ type Site struct {
 	SogouWeight   int    `json:"sogou_weight"`
 	GoogleWeight  int    `json:"google_weight"`
 	Trend         []int  `json:"trend"`
+	TrendDate     string `json:"trend_date,omitempty"`
 }
 
 // SoftwareItem 表示首页「实用软件」展示项（支持站内软件与第三方软件目录）。
@@ -229,22 +230,61 @@ type Feedback struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// SiteSettings 保存站长可在后台修改的全站配置、页脚、R2存储与管理员凭据哈希。
+// SinglePageConfig 保存「关于我们 / 广告合作 / 申请收录 / 意见反馈」单页与右侧收录条件配置。
+type SinglePageConfig struct {
+	BannerText    string `json:"banner_text,omitempty"`
+	AboutHTML     string `json:"about_html,omitempty"`
+	AdHTML        string `json:"ad_html,omitempty"`
+	SendIntroHTML string `json:"send_intro_html,omitempty"`
+	IdeaIntroHTML string `json:"idea_intro_html,omitempty"`
+	RulesTitle    string `json:"rules_title,omitempty"`
+	RulesHTML     string `json:"rules_html,omitempty"`
+}
+
+// GoldSpotItem 表示首页「黄金推荐位」单条配置。
+type GoldSpotItem struct {
+	Name    string `json:"name"`
+	Desc    string `json:"desc"`
+	URL     string `json:"url"`
+	IconURL string `json:"icon_url,omitempty"`
+	SiteID  int    `json:"site_id,omitempty"`
+}
+
+// HomeBanner 表示首页顶部三列广告横幅单项配置。
+type HomeBanner struct {
+	ImageURL string `json:"image_url,omitempty"`
+	LinkURL  string `json:"link_url"`
+	Title    string `json:"title"`
+	SubTitle string `json:"sub_title,omitempty"`
+	Tag      string `json:"tag,omitempty"`
+	Style    string `json:"style,omitempty"` // "blue" | "center" | "red"
+	NewTab   bool   `json:"new_tab,omitempty"`
+}
+
+// SiteSettings 保存站长可在后台修改的全站配置、页脚、R2存储、运营位、单页、Sitemap 与管理员凭据哈希。
 type SiteSettings struct {
-	SiteTitle        string       `json:"site_title"`
-	Description      string       `json:"description"`
-	Keywords         string       `json:"keywords"`
-	ContactQQ        string       `json:"contact_qq"`
-	ICP              string       `json:"icp"`
-	ICPURL           string       `json:"icp_url,omitempty"`
-	Copyright        string       `json:"copyright"`
-	FooterDisclaimer string       `json:"footer_disclaimer,omitempty"`
-	FooterLinks      []FooterLink `json:"footer_links,omitempty"`
-	R2               R2Config     `json:"r2,omitempty"`
-	AdminUser        string       `json:"admin_user"`
-	AdminSalt        string       `json:"admin_salt"`
-	AdminPassSHA     string       `json:"admin_pass_sha"`
-	AdminPath        string       `json:"admin_path,omitempty"`
+	SiteTitle          string           `json:"site_title"`
+	Description        string           `json:"description"`
+	Keywords           string           `json:"keywords"`
+	ContactQQ          string           `json:"contact_qq"`
+	ICP                string           `json:"icp"`
+	ICPURL             string           `json:"icp_url,omitempty"`
+	Copyright          string           `json:"copyright"`
+	FooterDisclaimer   string           `json:"footer_disclaimer,omitempty"`
+	FooterLinks        []FooterLink     `json:"footer_links,omitempty"`
+	R2                 R2Config         `json:"r2,omitempty"`
+	Pages              SinglePageConfig `json:"pages,omitempty"`
+	GoldSpotLabel      string           `json:"gold_spot_label,omitempty"`
+	GoldSpotActionText string           `json:"gold_spot_action_text,omitempty"`
+	GoldSpotActionURL  string           `json:"gold_spot_action_url,omitempty"`
+	GoldSpots          []GoldSpotItem   `json:"gold_spots,omitempty"`
+	HomeBanners        []HomeBanner     `json:"home_banners,omitempty"`
+	SitemapIntervalMin int              `json:"sitemap_interval_min,omitempty"`
+	SitemapBaseURL     string           `json:"sitemap_base_url,omitempty"`
+	AdminUser          string           `json:"admin_user"`
+	AdminSalt          string           `json:"admin_salt"`
+	AdminPassSHA       string           `json:"admin_pass_sha"`
+	AdminPath          string           `json:"admin_path,omitempty"`
 }
 
 // HeatStats 表示首页左栏「热度指数」聚合数据。
@@ -363,6 +403,40 @@ func (s *Store) migrateDefaultsLocked() bool {
 	}
 	if _, err := normalizeAdminPath(s.data.Settings.AdminPath); s.data.Settings.AdminPath == "" || err != nil {
 		s.data.Settings.AdminPath = "/admin"
+		changed = true
+	}
+	if s.data.Settings.Pages.BannerText == "" {
+		s.data.Settings.Pages.BannerText = seed.Settings.Pages.BannerText
+		changed = true
+	}
+	if s.data.Settings.Pages.AboutHTML == "" {
+		s.data.Settings.Pages.AboutHTML = seed.Settings.Pages.AboutHTML
+		changed = true
+	}
+	if s.data.Settings.Pages.AdHTML == "" {
+		s.data.Settings.Pages.AdHTML = seed.Settings.Pages.AdHTML
+		changed = true
+	}
+	if s.data.Settings.Pages.RulesTitle == "" {
+		s.data.Settings.Pages.RulesTitle = seed.Settings.Pages.RulesTitle
+		changed = true
+	}
+	if s.data.Settings.Pages.RulesHTML == "" {
+		s.data.Settings.Pages.RulesHTML = seed.Settings.Pages.RulesHTML
+		changed = true
+	}
+	if s.data.Settings.GoldSpotLabel == "" {
+		s.data.Settings.GoldSpotLabel = seed.Settings.GoldSpotLabel
+		s.data.Settings.GoldSpotActionText = seed.Settings.GoldSpotActionText
+		s.data.Settings.GoldSpotActionURL = seed.Settings.GoldSpotActionURL
+		changed = true
+	}
+	if len(s.data.Settings.HomeBanners) == 0 {
+		s.data.Settings.HomeBanners = seed.Settings.HomeBanners
+		changed = true
+	}
+	if s.data.Settings.SitemapIntervalMin <= 0 {
+		s.data.Settings.SitemapIntervalMin = seed.Settings.SitemapIntervalMin
 		changed = true
 	}
 	toolByID := make(map[string]ToolItem, len(seed.Tools))
@@ -686,6 +760,133 @@ func (s *Store) UpdateR2Config(cfg R2Config) error {
 	return s.saveLocked()
 }
 
+func (s *Store) UpdateSinglePages(cfg SinglePageConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if bt := strings.TrimSpace(cfg.BannerText); bt != "" {
+		s.data.Settings.Pages.BannerText = bt
+	}
+	if rt := strings.TrimSpace(cfg.RulesTitle); rt != "" {
+		s.data.Settings.Pages.RulesTitle = rt
+	}
+	s.data.Settings.Pages.AboutHTML = sanitizeRichHTML(cfg.AboutHTML)
+	s.data.Settings.Pages.AdHTML = sanitizeRichHTML(cfg.AdHTML)
+	s.data.Settings.Pages.SendIntroHTML = sanitizeRichHTML(cfg.SendIntroHTML)
+	s.data.Settings.Pages.IdeaIntroHTML = sanitizeRichHTML(cfg.IdeaIntroHTML)
+	s.data.Settings.Pages.RulesHTML = sanitizeRichHTML(cfg.RulesHTML)
+	return s.saveLocked()
+}
+
+func isSafeAssetOrHTTPURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	return strings.HasPrefix(raw, "/media/") ||
+		strings.HasPrefix(raw, "/static/") ||
+		strings.HasPrefix(raw, "/favicon/") ||
+		strings.HasPrefix(raw, "/favicon-cache/") ||
+		isSafeHTTPURL(raw)
+}
+
+func (s *Store) UpdateHomePromo(label, actionText, actionURL string, spots []GoldSpotItem, banners []HomeBanner) error {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		label = "黄金推荐位"
+	}
+	actionText = strings.TrimSpace(actionText)
+	if actionText == "" {
+		actionText = "我也想出现在这里"
+	}
+	actionURL = strings.TrimSpace(actionURL)
+	if actionURL == "" {
+		actionURL = "/send.html"
+	}
+	if !strings.HasPrefix(actionURL, "/") && !isSafeHTTPURL(actionURL) {
+		return errors.New("黄金推荐位按钮链接须以 / 开头或为合法 http/https")
+	}
+
+	var cleanSpots []GoldSpotItem
+	for _, sp := range spots {
+		name := strings.TrimSpace(sp.Name)
+		u := strings.TrimSpace(sp.URL)
+		if name == "" && u == "" {
+			continue
+		}
+		if name == "" || (!strings.HasPrefix(u, "/") && !isSafeHTTPURL(u)) {
+			return fmt.Errorf("黄金推荐位「%s」名称与跳转链接不能为空且须合法", name)
+		}
+		ico := strings.TrimSpace(sp.IconURL)
+		if !isSafeAssetOrHTTPURL(ico) {
+			return fmt.Errorf("黄金推荐位「%s」图标地址不合法", name)
+		}
+		cleanSpots = append(cleanSpots, GoldSpotItem{
+			Name:    name,
+			Desc:    strings.TrimSpace(sp.Desc),
+			URL:     u,
+			IconURL: ico,
+			SiteID:  sp.SiteID,
+		})
+	}
+
+	var cleanBanners []HomeBanner
+	for i, b := range banners {
+		img := strings.TrimSpace(b.ImageURL)
+		link := strings.TrimSpace(b.LinkURL)
+		title := strings.TrimSpace(b.Title)
+		if !isSafeAssetOrHTTPURL(img) {
+			return fmt.Errorf("第 %d 个广告位图片地址不合法", i+1)
+		}
+		if link == "" {
+			link = "/ad.html"
+		}
+		if !strings.HasPrefix(link, "/") && !isSafeHTTPURL(link) {
+			return fmt.Errorf("第 %d 个广告位跳转链接不合法", i+1)
+		}
+		st := strings.TrimSpace(b.Style)
+		if st != "blue" && st != "center" && st != "red" {
+			st = []string{"blue", "center", "red"}[i%3]
+		}
+		cleanBanners = append(cleanBanners, HomeBanner{
+			ImageURL: img,
+			LinkURL:  link,
+			Title:    title,
+			SubTitle: strings.TrimSpace(b.SubTitle),
+			Tag:      strings.TrimSpace(b.Tag),
+			Style:    st,
+			NewTab:   b.NewTab,
+		})
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Settings.GoldSpotLabel = label
+	s.data.Settings.GoldSpotActionText = actionText
+	s.data.Settings.GoldSpotActionURL = actionURL
+	s.data.Settings.GoldSpots = cleanSpots
+	if len(cleanBanners) > 0 {
+		s.data.Settings.HomeBanners = cleanBanners
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) UpdateSitemapConfig(intervalMin int, baseURL string) error {
+	if intervalMin < 5 {
+		intervalMin = 5
+	}
+	if intervalMin > 10080 {
+		intervalMin = 10080
+	}
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL != "" && !isSafeHTTPURL(baseURL) {
+		return errors.New("站点地图主域名须为合法 http/https 地址（例如 https://www.example.com）")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Settings.SitemapIntervalMin = intervalMin
+	s.data.Settings.SitemapBaseURL = baseURL
+	return s.saveLocked()
+}
+
 // saveLocked 将当前内存状态原子写入 JSON 文件，调用方须持有写锁。
 func (s *Store) saveLocked() error {
 	if s.filePath == "" {
@@ -905,7 +1106,41 @@ func (s *Store) SiteByID(id int) (Site, bool) {
 	return Site{}, false
 }
 
-func (s *Store) SaveSite(site Site) (Site, error) {
+const maxTrendDays = 15
+
+func rollSiteTrend(site *Site, now time.Time) {
+	todayStr := now.Format("2006-01-02")
+	base := make([]int, len(site.Trend))
+	copy(base, site.Trend)
+	if len(base) == 0 {
+		base = []int{maxInt(0, site.TodayClicks)}
+	}
+	if site.TrendDate != "" && site.TrendDate != todayStr {
+		if prevT, err := time.ParseInLocation("2006-01-02", site.TrendDate, time.Local); err == nil {
+			todayMidnight, _ := time.ParseInLocation("2006-01-02", todayStr, time.Local)
+			days := int(todayMidnight.Sub(prevT).Hours() / 24)
+			if days > 0 {
+				if days >= maxTrendDays {
+					base = make([]int, maxTrendDays)
+				} else {
+					for d := 0; d < days; d++ {
+						base = append(base, 0)
+					}
+				}
+			}
+		}
+	}
+	if len(base) > maxTrendDays {
+		base = base[len(base)-maxTrendDays:]
+	}
+	if len(base) > 0 {
+		base[len(base)-1] = maxInt(0, site.TodayClicks)
+	}
+	site.Trend = base
+	site.TrendDate = todayStr
+}
+
+func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 	site.Name = strings.TrimSpace(site.Name)
 	site.URL = strings.TrimSpace(site.URL)
 	site.Desc = strings.TrimSpace(site.Desc)
@@ -939,6 +1174,9 @@ func (s *Store) SaveSite(site Site) (Site, error) {
 		site.SubTitle = site.Name + " - 精选优质站点与实用技术资源入口"
 	}
 
+	overrideClicks := len(applyClicks) > 0 && applyClicks[0]
+	now := time.Now()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if site.ID > 0 {
@@ -946,10 +1184,26 @@ func (s *Store) SaveSite(site Site) (Site, error) {
 			if s.data.Sites[i].ID == site.ID {
 				old := s.data.Sites[i]
 				site.AddedAt = old.AddedAt
-				site.TodayClicks = old.TodayClicks
-				site.MonthClicks = old.MonthClicks
-				site.TotalClicks = old.TotalClicks
-				site.Trend = old.Trend
+				if overrideClicks {
+					if site.TodayClicks < 0 {
+						site.TodayClicks = 0
+					}
+					if site.MonthClicks < site.TodayClicks {
+						site.MonthClicks = site.TodayClicks
+					}
+					if site.TotalClicks < site.MonthClicks {
+						site.TotalClicks = site.MonthClicks
+					}
+					site.Trend = old.Trend
+					site.TrendDate = old.TrendDate
+					rollSiteTrend(&site, now)
+				} else {
+					site.TodayClicks = old.TodayClicks
+					site.MonthClicks = old.MonthClicks
+					site.TotalClicks = old.TotalClicks
+					site.Trend = old.Trend
+					site.TrendDate = old.TrendDate
+				}
 				if site.QQ == "" {
 					site.QQ = old.QQ
 				}
@@ -967,14 +1221,24 @@ func (s *Store) SaveSite(site Site) (Site, error) {
 		}
 	}
 	site.ID = maxID + 1
-	site.AddedAt = time.Now().Format("2006年01月02日")
+	site.AddedAt = now.Format("2006年01月02日")
 	if site.QQ == "" {
 		site.QQ = s.data.Settings.ContactQQ
 	}
-	site.TodayClicks = 1
-	site.MonthClicks = 1
-	site.TotalClicks = 1
-	site.Trend = []int{0, 0, 0, 0, 0, 0, 1}
+	if site.TodayClicks < 0 {
+		site.TodayClicks = 0
+	}
+	if site.TodayClicks == 0 && !overrideClicks {
+		site.TodayClicks = 1
+	}
+	if site.MonthClicks < site.TodayClicks {
+		site.MonthClicks = site.TodayClicks
+	}
+	if site.TotalClicks < site.MonthClicks {
+		site.TotalClicks = site.MonthClicks
+	}
+	site.Trend = []int{0, 0, 0, 0, 0, 0, site.TodayClicks}
+	site.TrendDate = now.Format("2006-01-02")
 	s.data.Sites = append([]Site{site}, s.data.Sites...)
 	return site, s.saveLocked()
 }
@@ -1006,14 +1270,16 @@ func (s *Store) UpdateSiteIconURL(id int, iconURL string) error {
 func (s *Store) RecordSiteClick(id int) (Site, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := time.Now()
 	for i := range s.data.Sites {
 		if s.data.Sites[i].ID == id {
+			if s.data.Sites[i].TrendDate != "" && s.data.Sites[i].TrendDate != now.Format("2006-01-02") {
+				s.data.Sites[i].TodayClicks = 0
+			}
 			s.data.Sites[i].TodayClicks++
 			s.data.Sites[i].MonthClicks++
 			s.data.Sites[i].TotalClicks++
-			if len(s.data.Sites[i].Trend) > 0 {
-				s.data.Sites[i].Trend[len(s.data.Sites[i].Trend)-1]++
-			}
+			rollSiteTrend(&s.data.Sites[i], now)
 			err := s.saveLocked()
 			return s.data.Sites[i], true, err
 		}
@@ -1114,6 +1380,7 @@ func (s *Store) AddSoftware(name, version, size, downloadURL, desc, iconBg strin
 	}
 	var channel, sourceName, externalURL string
 	var isThird bool
+	views := 1
 	if len(extra) > 0 {
 		channel = strings.TrimSpace(extra[0])
 	}
@@ -1125,6 +1392,12 @@ func (s *Store) AddSoftware(name, version, size, downloadURL, desc, iconBg strin
 	}
 	if len(extra) > 3 && isSafeHTTPURL(extra[3]) {
 		externalURL = strings.TrimSpace(extra[3])
+	}
+	if len(extra) > 4 {
+		var parsed int
+		if _, err := fmt.Sscanf(strings.TrimSpace(extra[4]), "%d", &parsed); err == nil && parsed > 0 {
+			views = parsed
+		}
 	}
 
 	s.mu.Lock()
@@ -1147,7 +1420,7 @@ func (s *Store) AddSoftware(name, version, size, downloadURL, desc, iconBg strin
 		Size:         strings.TrimSpace(size),
 		Desc:         strings.TrimSpace(desc),
 		DownloadURL:  strings.TrimSpace(downloadURL),
-		Views:        1,
+		Views:        views,
 		Channel:      channel,
 		IsThirdParty: isThird,
 		SourceName:   sourceName,
@@ -1155,6 +1428,21 @@ func (s *Store) AddSoftware(name, version, size, downloadURL, desc, iconBg strin
 	}
 	s.data.Softwares = append([]SoftwareItem{sw}, s.data.Softwares...)
 	return sw, s.saveLocked()
+}
+
+func (s *Store) UpdateSoftwareViews(id, views int) error {
+	if views < 0 {
+		views = 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Softwares {
+		if s.data.Softwares[i].ID == id {
+			s.data.Softwares[i].Views = views
+			return s.saveLocked()
+		}
+	}
+	return errors.New("软件不存在")
 }
 
 func (s *Store) DeleteSoftware(id int) error {
@@ -1314,6 +1602,10 @@ func (s *Store) ArticleByID(kind, id int) (Article, bool) {
 }
 
 func (s *Store) AddArticle(kind int, sourceName, badge, title, summary, content string) (Article, error) {
+	return s.AddArticleWithOptions(kind, sourceName, badge, title, summary, content, "", 1)
+}
+
+func (s *Store) AddArticleWithOptions(kind int, sourceName, badge, title, summary, content, contentHTML string, views int) (Article, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return Article{}, errors.New("文章标题不能为空")
@@ -1330,6 +1622,14 @@ func (s *Store) AddArticle(kind int, sourceName, badge, title, summary, content 
 	if strings.TrimSpace(sourceName) == "" {
 		sourceName = "技术导航"
 	}
+	if views < 1 {
+		views = 1
+	}
+	safeHTML := sanitizeRichHTML(contentHTML)
+	plainContent := strings.TrimSpace(content)
+	if plainContent == "" && safeHTML != "" {
+		plainContent = cleanText(safeHTML)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	maxID := 606
@@ -1340,22 +1640,38 @@ func (s *Store) AddArticle(kind int, sourceName, badge, title, summary, content 
 	}
 	now := time.Now()
 	art := Article{
-		ID:         maxID + 1,
-		Kind:       kind,
-		Badge:      strings.TrimSpace(badge),
-		SourceName: strings.TrimSpace(sourceName),
-		Title:      title,
-		Date:       now.Format("01/02"),
-		FullTime:   now.Format("2006-01-02 15:04:05"),
-		IsNew:      true,
-		CoverClass: fmt.Sprintf("cover-bg-%d", (maxID%6)+1),
-		CoverLabel: strings.TrimSpace(badge),
-		Summary:    strings.TrimSpace(summary),
-		Content:    strings.TrimSpace(content),
-		Views:      1,
+		ID:          maxID + 1,
+		Kind:        kind,
+		Badge:       strings.TrimSpace(badge),
+		SourceName:  strings.TrimSpace(sourceName),
+		Title:       title,
+		Date:        now.Format("01/02"),
+		FullTime:    now.Format("2006-01-02 15:04:05"),
+		IsNew:       true,
+		CoverClass:  fmt.Sprintf("cover-bg-%d", (maxID%6)+1),
+		CoverLabel:  strings.TrimSpace(badge),
+		Summary:     strings.TrimSpace(summary),
+		Content:     plainContent,
+		ContentHTML: safeHTML,
+		Views:       views,
 	}
 	s.data.Articles = append([]Article{art}, s.data.Articles...)
 	return art, s.saveLocked()
+}
+
+func (s *Store) UpdateArticleViews(id, views int) error {
+	if views < 0 {
+		views = 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Articles {
+		if s.data.Articles[i].ID == id {
+			s.data.Articles[i].Views = views
+			return s.saveLocked()
+		}
+	}
+	return errors.New("文章不存在")
 }
 
 func (s *Store) DeleteArticle(id int) error {
@@ -2209,10 +2525,26 @@ func defaultSeedData() StoreData {
 			{Name: "站长统计", URL: "/html/rank.html"},
 			{Name: "管理后台", URL: "/admin"},
 		},
-		AdminUser:    "admin",
-		AdminSalt:    defaultSalt,
-		AdminPassSHA: defaultHash,
-		AdminPath:    "/admin",
+		Pages: SinglePageConfig{
+			BannerText: "AI时代引领行业未来",
+			AboutHTML:  `<p>技术导航站致力于为开发者、站长与互联网效率爱好者提供纯净、可靠、即搜即达的网址导航服务。</p><p>站点涵盖资源、权益、个性、导航、下载、新闻、论坛、设计、AIGC、直播、学习、游戏、购物、IDC、站长、影视、小说、动漫、音乐与其他共 20 个大类，并内置常用站长及效率在线工具。</p><p>欢迎优质站点通过「申请收录」提交审核，共同维护清爽高效的互联网索引环境。</p>`,
+			AdHTML:     `<p>技术导航站长期聚焦技术教程、站长工具与效率资源导航，支持首页品牌展示与精准流量推荐合作。</p><table class="ad-price-table"><thead><tr><th>展示位置</th><th>规格说明</th><th>月度参考价</th></tr></thead><tbody><tr><td>首页头部横幅位</td><td>三列通栏图片展示，支持跳转统计</td><td>500 元/月</td></tr><tr><td>首页第一推荐区（1-2排）</td><td>含图标、站名与两行简介（10席）</td><td>400 元/月</td></tr><tr><td>首页精选区（3-5排）</td><td>独立灰底卡片推荐（15席）</td><td>300 元/月</td></tr><tr><td>分类目录置顶位</td><td>对应分类顶部优先展示</td><td>200 元/月</td></tr></tbody></table><p>商务洽谈请联系站长 QQ：<strong>6595504</strong>（请注明来意与目标站点域名）。</p>`,
+			RulesTitle: "收录条件：",
+			RulesHTML:  `<p>1、百度权重1以上，日流量300IP以上</p><p>2、正规网站，不违反法律的</p><p>3、已将导航站(www.daohangzhan.com)添加友链的</p><p>4、不能是新网站，网站内容也不能不完善</p>`,
+		},
+		GoldSpotLabel:      "黄金推荐位",
+		GoldSpotActionText: "我也想出现在这里",
+		GoldSpotActionURL:  "/send.html",
+		HomeBanners: []HomeBanner{
+			{LinkURL: "/go/4", Title: "QQ技术网", SubTitle: "WWW.QQJISHU.COM", Tag: "十年老站 · 每日更新免费活动资源线报", Style: "blue", NewTab: true},
+			{LinkURL: "/ad.html", Title: "优质广告位，诚邀投放", SubTitle: "WWW.DAOHANGZHAN.COM", Style: "center", NewTab: false},
+			{LinkURL: "/go/5", Title: "QQ资源网", SubTitle: "WWW.QQZIYUAN.COM", Tag: "正式回归 · 每日更新免费活动资源线报", Style: "red", NewTab: true},
+		},
+		SitemapIntervalMin: 60,
+		AdminUser:          "admin",
+		AdminSalt:          defaultSalt,
+		AdminPassSHA:       defaultHash,
+		AdminPath:          "/admin",
 	}
 
 	categories := []Category{

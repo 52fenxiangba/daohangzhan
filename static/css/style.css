@@ -497,6 +497,20 @@ ul, li {
   border-radius: 3px;
 }
 
+.spot-ico-txt {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
 .spot-meta {
   min-width: 0;
   flex: 1;
@@ -577,6 +591,19 @@ ul, li {
 
 .gg-banner:hover {
   transform: translateY(-2px);
+}
+
+.gg-banner.has-img {
+  padding: 0;
+  border: 1px solid #eef2f6;
+  background: #f8fafc;
+}
+
+.gg-banner-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .gg-blue {
@@ -1815,9 +1842,58 @@ ul, li {
 
 .trend-svg {
   width: 100%;
-  max-width: 720px;
   height: auto;
   display: block;
+}
+
+.page-rich, .article-rich {
+  margin-top: 14px;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.85;
+}
+
+.page-rich p, .article-rich p {
+  margin: 10px 0;
+}
+
+.page-rich img, .article-rich img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+  margin: 10px 0;
+  display: block;
+}
+
+.page-rich h2, .page-rich h3, .article-rich h2, .article-rich h3 {
+  margin: 18px 0 8px;
+  color: #1e293b;
+}
+
+.page-rich ul, .page-rich ol, .article-rich ul, .article-rich ol {
+  padding-left: 20px;
+  margin: 10px 0;
+}
+
+.page-rich blockquote, .article-rich blockquote {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--brand);
+  background: #f8fafc;
+  color: #475569;
+}
+
+.page-rich pre, .article-rich pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 12px 14px;
+  border-radius: 6px;
+  overflow-x: auto;
+  font-size: 13px;
+}
+
+.rules-rich p {
+  margin: 0 0 6px;
 }
 
 .similar-grid {

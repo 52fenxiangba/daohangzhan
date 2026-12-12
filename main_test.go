@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newTestApp(t *testing.T) (*App, *Store, http.Handler) {
@@ -1205,5 +1206,167 @@ func TestCustomAdminPathHotSwitchAndHideOld(t *testing.T) {
 	// 7. 命令行 EnsureAdminPath 恢复默认路径正常
 	if err := store.EnsureAdminPath("/admin"); err != nil || store.AdminPath() != "/admin" {
 		t.Fatalf("EnsureAdminPath 恢复默认路径失败: err=%v path=%s", err, store.AdminPath())
+	}
+}
+
+func TestPagesRichTextInitialClicks15DayTrendSitemapAndPromo(t *testing.T) {
+	_, store, handler := newTestApp(t)
+
+	// 1. 登录后台
+	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
+		"username": {"admin"},
+		"password": {"admin123"},
+	}.Encode()))
+	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recLogin := httptest.NewRecorder()
+	handler.ServeHTTP(recLogin, reqLogin)
+	adminCookie := recLogin.Result().Cookies()[0]
+
+	reqPages := httptest.NewRequest(http.MethodGet, "/admin/pages", nil)
+	reqPages.AddCookie(adminCookie)
+	recPages := httptest.NewRecorder()
+	handler.ServeHTTP(recPages, reqPages)
+	if recPages.Code != http.StatusOK {
+		t.Fatalf("GET /admin/pages 状态码=%d", recPages.Code)
+	}
+	csrf := regexp.MustCompile(`name="csrf_token"\s+value="([^"]+)"`).FindStringSubmatch(recPages.Body.String())[1]
+
+	// 2. 运营位：黄金推荐位 + 三列图片广告位配置并验证首页渲染
+	promoForm := url.Values{
+		"csrf_token":            {csrf},
+		"gold_spot_label":       {"精选黄金位"},
+		"gold_spot_action_text": {"申请上榜"},
+		"gold_spot_action_url":  {"/send.html"},
+		"spot_name":             {"自定义推荐站"},
+		"spot_desc":             {"自定义推荐简介"},
+		"spot_url":              {"https://custom-spot.example.test/"},
+		"spot_icon":             {"/media/spot1.png"},
+		"spot_site_id":          {"0"},
+		"banner_image":          {"/media/ad1.png", "", "/media/ad3.png"},
+		"banner_link":           {"https://ad1.example.test/", "/ad.html", "https://ad3.example.test/"},
+		"banner_title":          {"广告图1", "虚位以待", "广告图3"},
+		"banner_subtitle":       {"", "OPEN.TEST", ""},
+		"banner_tag":            {"", "", ""},
+		"banner_style":          {"blue", "center", "red"},
+		"banner_newtab":         {"1", "0", "1"},
+	}
+	reqPromo := httptest.NewRequest(http.MethodPost, "/admin/pages/promo", strings.NewReader(promoForm.Encode()))
+	reqPromo.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqPromo.AddCookie(adminCookie)
+	recPromo := httptest.NewRecorder()
+	handler.ServeHTTP(recPromo, reqPromo)
+	if recPromo.Code != http.StatusSeeOther {
+		t.Fatalf("保存运营位失败: %d", recPromo.Code)
+	}
+
+	reqHome := httptest.NewRequest(http.MethodGet, "/", nil)
+	recHome := httptest.NewRecorder()
+	handler.ServeHTTP(recHome, reqHome)
+	homeBody := recHome.Body.String()
+	for _, want := range []string{"精选黄金位", "自定义推荐站", "/media/ad1.png", "gg-banner-img", "https://ad1.example.test/"} {
+		if !strings.Contains(homeBody, want) {
+			t.Fatalf("首页未渲染后台运营位内容 %q", want)
+		}
+	}
+
+	// 3. 单页与右侧「收录条件」富文本编辑 + XSS 清洗验证
+	pageForm := url.Values{
+		"csrf_token":      {csrf},
+		"banner_text":     {"共建纯净技术导航生态"},
+		"rules_title":     {"最新收录要求："},
+		"rules_html":      {"<p>1、原创技术优先</p><script>alert(1)</script>"},
+		"about_html":      {`<p>欢迎访问<img src="/media/about.png" onclick="alert(2)" alt="介绍图"></p>`},
+		"ad_html":         {`<table><thead><tr><th>位置</th><th>价格</th></tr></thead><tbody><tr><td>通栏</td><td>888</td></tr></tbody></table>`},
+		"send_intro_html": {"<p>提交后 24 小时内审核</p>"},
+		"idea_intro_html": {"<p>感谢反馈死链</p>"},
+	}
+	reqPageSave := httptest.NewRequest(http.MethodPost, "/admin/pages/content", strings.NewReader(pageForm.Encode()))
+	reqPageSave.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqPageSave.AddCookie(adminCookie)
+	if rec := httptest.NewRecorder(); func() int { handler.ServeHTTP(rec, reqPageSave); return rec.Code }() != http.StatusSeeOther {
+		t.Fatalf("保存单页配置失败")
+	}
+	reqAbout := httptest.NewRequest(http.MethodGet, "/about.html", nil)
+	recAbout := httptest.NewRecorder()
+	handler.ServeHTTP(recAbout, reqAbout)
+	aboutBody := recAbout.Body.String()
+	if !strings.Contains(aboutBody, "共建纯净技术导航生态") || !strings.Contains(aboutBody, "最新收录要求：") || !strings.Contains(aboutBody, `/media/about.png`) || strings.Contains(aboutBody, "alert(1)") || strings.Contains(aboutBody, "onclick") {
+		t.Fatalf("单页动态渲染或 XSS 清洗异常:\n%s", aboutBody)
+	}
+
+	// 4. 文章富文本图文发布 + 初始点击量 & 软件初始点击量
+	reqArt := httptest.NewRequest(http.MethodPost, "/admin/articles/save", strings.NewReader(url.Values{
+		"csrf_token":   {csrf},
+		"kind":         {"3"},
+		"source_name":  {"技术导航"},
+		"badge":        {"技术导航"},
+		"title":        {"富文本带图教程测试"},
+		"views":        {"666"},
+		"content_html": {`<h2>第一步</h2><p>图文并茂测试<img src="/media/step1.png" alt="配图"></p><script>alert(9)</script>`},
+	}.Encode()))
+	reqArt.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqArt.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqArt)
+	arts := store.Articles(3)
+	if arts[0].Title != "富文本带图教程测试" || arts[0].Views != 666 || !strings.Contains(arts[0].ContentHTML, "/media/step1.png") || strings.Contains(arts[0].ContentHTML, "<script>") {
+		t.Fatalf("富文本文章或初始点击量异常: %+v", arts[0])
+	}
+
+	reqSw := httptest.NewRequest(http.MethodPost, "/admin/softwares/save", strings.NewReader(url.Values{
+		"csrf_token":   {csrf},
+		"name":         {"测试初始点击软件"},
+		"download_url": {"https://soft.example.test/app.zip"},
+		"views":        {"888"},
+	}.Encode()))
+	reqSw.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSw.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqSw)
+	if store.Softwares()[0].Views != 888 {
+		t.Fatalf("软件初始点击量未生效: %+v", store.Softwares()[0])
+	}
+
+	// 5. 站点初始点击量 + 15天趋势滚动与满宽 SVG
+	reqSite := httptest.NewRequest(http.MethodPost, "/admin/sites/save", strings.NewReader(url.Values{
+		"csrf_token":   {csrf},
+		"category_id":  {"1"},
+		"name":         {"初始点击测试站"},
+		"url":          {"https://clicks.example.test/"},
+		"clicks_set":   {"1"},
+		"today_clicks": {"25"},
+		"month_clicks": {"250"},
+		"total_clicks": {"2500"},
+	}.Encode()))
+	reqSite.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSite.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqSite)
+	created := store.SitesByCategory(1, "初始点击测试站")[0]
+	if created.TodayClicks != 25 || created.MonthClicks != 250 || created.TotalClicks != 2500 {
+		t.Fatalf("站点初始点击量异常: %+v", created)
+	}
+	created.Trend = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}
+	created.TrendDate = time.Now().AddDate(0, 0, -2).Format("2006-01-02")
+	rollSiteTrend(&created, time.Now())
+	if len(created.Trend) != 15 {
+		t.Fatalf("15天趋势窗口裁剪失败: len=%d", len(created.Trend))
+	}
+	svg := string(buildTrendSVG(created))
+	if !strings.Contains(svg, `viewBox="0 0 1100 220"`) || !strings.Contains(svg, `15日人气走势`) {
+		t.Fatalf("15天满宽趋势 SVG 输出异常: %s", svg)
+	}
+
+	// 6. Sitemap 自动更新配置与立即重建
+	reqSM := httptest.NewRequest(http.MethodPost, "/admin/settings/sitemap", strings.NewReader(url.Values{
+		"csrf_token":           {csrf},
+		"sitemap_interval_min": {"30"},
+		"sitemap_base_url":     {"https://nav.example.test"},
+	}.Encode()))
+	reqSM.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSM.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqSM)
+	reqXML := httptest.NewRequest(http.MethodGet, "/sitemap.xml", nil)
+	recXML := httptest.NewRecorder()
+	handler.ServeHTTP(recXML, reqXML)
+	if recXML.Code != http.StatusOK || !strings.Contains(recXML.Body.String(), "https://nav.example.test/html/ls/") {
+		t.Fatalf("Sitemap 重建或主域名配置未生效: code=%d", recXML.Code)
 	}
 }

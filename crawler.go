@@ -1238,3 +1238,79 @@ func sanitizeAndMirrorImages(ctx context.Context, rawHTML string, baseURL *url.U
 	})
 	return strings.TrimSpace(out)
 }
+
+var (
+	reStripScript = regexp.MustCompile(`(?is)<script\b[^>]*>[\s\S]*?</script>`)
+	reStripStyle  = regexp.MustCompile(`(?is)<style\b[^>]*>[\s\S]*?</style>`)
+	reStripIframe = regexp.MustCompile(`(?is)<(?:iframe|object|embed)\b[^>]*>[\s\S]*?</(?:iframe|object|embed)>`)
+)
+
+// sanitizeRichHTML 对后台富文本编辑器输入的 HTML 做严格白名单清洗，保留排版、图片、链接与表格，剔除危险脚本。
+func sanitizeRichHTML(rawHTML string) string {
+	cleaned := reStripScript.ReplaceAllString(rawHTML, "")
+	cleaned = reStripStyle.ReplaceAllString(cleaned, "")
+	cleaned = reStripIframe.ReplaceAllString(cleaned, "")
+	allowed := map[string]bool{
+		"p": true, "br": true, "div": true, "h2": true, "h3": true, "h4": true,
+		"ul": true, "ol": true, "li": true, "blockquote": true, "pre": true, "code": true,
+		"strong": true, "b": true, "em": true, "i": true, "u": true, "span": true,
+		"img": true, "a": true, "table": true, "thead": true, "tbody": true, "tr": true, "th": true, "td": true,
+		"hr": true, "figure": true, "figcaption": true,
+	}
+	out := reAnyTag.ReplaceAllStringFunc(cleaned, func(full string) string {
+		isClosing := strings.HasPrefix(full, "</")
+		m := reAnyTag.FindStringSubmatch(full)
+		if len(m) < 3 {
+			return ""
+		}
+		tag := strings.ToLower(m[1])
+		attrs := m[2]
+		if !allowed[tag] {
+			return ""
+		}
+		if isClosing {
+			if tag == "br" || tag == "img" || tag == "hr" {
+				return ""
+			}
+			return "</" + tag + ">"
+		}
+		switch tag {
+		case "br", "hr":
+			return "<" + tag + ">"
+		case "table":
+			return `<table class="ad-price-table">`
+		case "img":
+			sm := reImgAttrSrc.FindStringSubmatch(attrs)
+			if len(sm) == 0 {
+				return ""
+			}
+			src := strings.TrimSpace(html.UnescapeString(firstNonEmptyStr(sm[1], sm[2], sm[3])))
+			if !strings.HasPrefix(src, "/media/") && !strings.HasPrefix(src, "/static/") && !strings.HasPrefix(src, "/favicon-cache/") && !isSafeHTTPURL(src) {
+				return ""
+			}
+			alt := "配图"
+			if am := reImgAttrAlt.FindStringSubmatch(attrs); len(am) >= 2 {
+				if v := cleanText(firstNonEmptyStr(am[1], am[2])); v != "" {
+					alt = v
+				}
+			}
+			return fmt.Sprintf(`<img src="%s" alt="%s" loading="lazy">`, html.EscapeString(src), html.EscapeString(alt))
+		case "a":
+			hm := reAttrHref.FindStringSubmatch(attrs)
+			if len(hm) == 0 {
+				return ""
+			}
+			href := strings.TrimSpace(html.UnescapeString(firstNonEmptyStr(hm[1], hm[2], hm[3])))
+			if !strings.HasPrefix(href, "/") && !isSafeHTTPURL(href) {
+				return ""
+			}
+			if strings.HasPrefix(href, "/") {
+				return fmt.Sprintf(`<a href="%s">`, html.EscapeString(href))
+			}
+			return fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener noreferrer">`, html.EscapeString(href))
+		default:
+			return "<" + tag + ">"
+		}
+	})
+	return strings.TrimSpace(out)
+}

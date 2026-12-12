@@ -6,7 +6,6 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/xml"
 	"flag"
 	"fmt"
 	"html/template"
@@ -71,6 +70,8 @@ type PageData struct {
 
 	// 首页数据
 	SpotSites     []Site
+	GoldSpots     []GoldSpotItem
+	HomeBanners   []HomeBanner
 	TopSites      []Site
 	FeaturedSites []Site
 	QuickSites    []Site
@@ -239,6 +240,7 @@ type App struct {
 	favicon        *FaviconService
 	crawler        *CrawlerService
 	media          *MediaStorageService
+	sitemap        *SitemapService
 	templates      map[string]*template.Template
 	adminTemplates map[string]*template.Template
 }
@@ -307,9 +309,11 @@ func newApp(store *Store) (*App, error) {
 
 	cacheDir := filepath.Join("data", "favicons")
 	mediaDir := filepath.Join("data", "media")
+	sitemapPath := filepath.Join("data", "sitemap.xml")
 	if store.filePath != "" {
 		cacheDir = filepath.Join(filepath.Dir(store.filePath), "favicons")
 		mediaDir = filepath.Join(filepath.Dir(store.filePath), "media")
+		sitemapPath = filepath.Join(filepath.Dir(store.filePath), "sitemap.xml")
 	}
 	return &App{
 		store:          store,
@@ -318,6 +322,7 @@ func newApp(store *Store) (*App, error) {
 		favicon:        NewFaviconService(cacheDir, false),
 		crawler:        NewCrawlerService(store, false),
 		media:          NewMediaStorageService(mediaDir, store, false),
+		sitemap:        NewSitemapService(store, sitemapPath),
 		templates:      tmpls,
 		adminTemplates: adminTmpls,
 	}, nil
@@ -468,6 +473,18 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if len(spotSites) > 6 {
 		spotSites = spotSites[:6]
 	}
+	goldSpots := settings.GoldSpots
+	if len(goldSpots) == 0 {
+		for _, s := range spotSites {
+			goldSpots = append(goldSpots, GoldSpotItem{
+				Name:   s.Name,
+				Desc:   s.Desc,
+				URL:    fmt.Sprintf("/go/%d", s.ID),
+				SiteID: s.ID,
+			})
+		}
+	}
+	homeBanners := settings.HomeBanners
 	quickSites := a.store.SitesBySection("quick")
 	if len(quickSites) > 28 {
 		quickSites = quickSites[:28]
@@ -484,6 +501,8 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		JSONLD:        a.buildJSONLD("WebSite", settings.SiteTitle, settings.Description, can),
 		Settings:      settings,
 		SpotSites:     spotSites,
+		GoldSpots:     goldSpots,
+		HomeBanners:   homeBanners,
 		TopSites:      topSites,
 		FeaturedSites: a.store.SitesBySection("featured"),
 		QuickSites:    quickSites,
@@ -1032,44 +1051,9 @@ func readCaptchaCookie(r *http.Request) string {
 }
 
 func (a *App) handleSitemap(w http.ResponseWriter, r *http.Request) {
-	type urlItem struct {
-		Loc string `xml:"loc"`
-	}
-	type urlSet struct {
-		XMLName xml.Name  `xml:"urlset"`
-		Xmlns   string    `xml:"xmlns,attr"`
-		URLs    []urlItem `xml:"url"`
-	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	base := scheme + "://" + r.Host
-	if r.Host == "" {
-		base = "http://127.0.0.1:8080"
-	}
-	items := []urlItem{
-		{Loc: base + "/"},
-		{Loc: base + "/html/update.html"},
-		{Loc: base + "/html/tools.html"},
-		{Loc: base + "/html/rank.html"},
-		{Loc: base + "/about.html"},
-		{Loc: base + "/ad.html"},
-		{Loc: base + "/send.html"},
-		{Loc: base + "/idea.html"},
-	}
-	for _, c := range a.store.Categories() {
-		items = append(items, urlItem{Loc: fmt.Sprintf("%s/html/ls/%d.html", base, c.ID)})
-	}
-	for _, s := range a.store.SitesByCategory(0, "") {
-		items = append(items, urlItem{Loc: fmt.Sprintf("%s/html/ls/%d/%d.html", base, s.CategoryID, s.ID)})
-	}
+	raw := a.sitemap.ServeXML(r)
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	_, _ = w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(urlSet{
-		Xmlns: "http://www.sitemaps.org/schemas/sitemap/0.9",
-		URLs:  items,
-	})
+	_, _ = w.Write(raw)
 }
 
 func (a *App) handleRobots(w http.ResponseWriter, r *http.Request) {
@@ -1147,12 +1131,16 @@ func isSafeHTTPURL(raw string) bool {
 	return u.Host != "" && !strings.ContainsAny(u.Host, " \t\r\n")
 }
 
-func buildTrendSVG(points []int) template.HTML {
+func buildTrendSVG(site Site) template.HTML {
+	points := site.Trend
 	if len(points) == 0 {
-		points = []int{1, 2, 1, 3, 2, 4, 3}
+		points = []int{1, 2, 1, 3, 2, 4, maxInt(1, site.TodayClicks)}
 	}
-	const w, h = 680, 170
-	const padL, padR, padT, padB = 34, 20, 20, 28
+	if len(points) > maxTrendDays {
+		points = points[len(points)-maxTrendDays:]
+	}
+	const w, h = 1100, 220
+	const padL, padR, padT, padB = 36, 28, 26, 32
 	maxVal := 1
 	for _, p := range points {
 		if p > maxVal {
@@ -1166,6 +1154,13 @@ func buildTrendSVG(points []int) template.HTML {
 	var dots strings.Builder
 	var labels strings.Builder
 
+	baseDate := time.Now()
+	if site.TrendDate != "" {
+		if parsed, err := time.ParseInLocation("2006-01-02", site.TrendDate, time.Local); err == nil {
+			baseDate = parsed
+		}
+	}
+
 	areaCoords = append(areaCoords, fmt.Sprintf("%d,%d", padL, h-padB))
 	for i, v := range points {
 		x := padL
@@ -1175,18 +1170,18 @@ func buildTrendSVG(points []int) template.HTML {
 		y := h - padB - (v*(h-padT-padB))/maxVal
 		coords = append(coords, fmt.Sprintf("%d,%d", x, y))
 		areaCoords = append(areaCoords, fmt.Sprintf("%d,%d", x, y))
-		fmt.Fprintf(&dots, `<circle cx="%d" cy="%d" r="4" fill="#fff" stroke="#20c4ab" stroke-width="2.5"/>`, x, y)
-		fmt.Fprintf(&dots, `<text x="%d" y="%d" text-anchor="middle" font-size="11" fill="#666">%d</text>`, x, y-9, v)
-		dayLabel := fmt.Sprintf("前%d天", n-1-i)
+		fmt.Fprintf(&dots, `<circle cx="%d" cy="%d" r="4.5" fill="#fff" stroke="#20c4ab" stroke-width="2.5"/>`, x, y)
+		fmt.Fprintf(&dots, `<text x="%d" y="%d" text-anchor="middle" font-size="12" fill="#475569">%d</text>`, x, y-10, v)
+		dayLabel := baseDate.AddDate(0, 0, -(n - 1 - i)).Format("01-02")
 		if i == n-1 {
 			dayLabel = "今日"
 		}
-		fmt.Fprintf(&labels, `<text x="%d" y="%d" text-anchor="middle" font-size="11" fill="#999">%s</text>`, x, h-8, dayLabel)
+		fmt.Fprintf(&labels, `<text x="%d" y="%d" text-anchor="middle" font-size="12" fill="#94a3b8">%s</text>`, x, h-9, dayLabel)
 	}
 	areaCoords = append(areaCoords, fmt.Sprintf("%d,%d", w-padR, h-padB))
 
 	svg := fmt.Sprintf(
-		`<svg viewBox="0 0 %d %d" class="trend-svg" role="img" aria-label="七日人气走势">`+
+		`<svg viewBox="0 0 %d %d" class="trend-svg" role="img" aria-label="%d日人气走势">`+
 			`<defs><linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">`+
 			`<stop offset="0%%" stop-color="#20c4ab" stop-opacity="0.28"/>`+
 			`<stop offset="100%%" stop-color="#20c4ab" stop-opacity="0.02"/>`+
@@ -1194,9 +1189,9 @@ func buildTrendSVG(points []int) template.HTML {
 			`<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#f0f0f0" stroke-width="1"/>`+
 			`<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#f0f0f0" stroke-width="1" stroke-dasharray="4 4"/>`+
 			`<polygon points="%s" fill="url(#trendGrad)"/>`+
-			`<polyline points="%s" fill="none" stroke="#20c4ab" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`+
+			`<polyline points="%s" fill="none" stroke="#20c4ab" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`+
 			`%s%s</svg>`,
-		w, h,
+		w, h, n,
 		padL, h-padB, w-padR, h-padB,
 		padL, (padT+h-padB)/2, w-padR, (padT+h-padB)/2,
 		strings.Join(areaCoords, " "),
@@ -1269,6 +1264,7 @@ func main() {
 	crawlCtx, crawlCancel := context.WithCancel(context.Background())
 	defer crawlCancel()
 	app.crawler.Start(crawlCtx)
+	app.sitemap.Start(crawlCtx)
 
 	srv := &http.Server{
 		Addr:              *addr,

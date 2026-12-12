@@ -36,17 +36,23 @@
 </section>
 
 <main class="container index-main">
-  <!-- 黄金推荐位（6 格 + 我也想出现在这里）-->
+  <!-- 黄金推荐位（后台可自助配置 6 席）-->
   <section class="panel-box spot-bar">
     <div class="spot-head">
-      <span class="spot-head-label">黄金推荐位</span>
-      <a href="/send.html" class="spot-want-btn">我也想出现在这里</a>
+      <span class="spot-head-label">{{if .Settings.GoldSpotLabel}}{{.Settings.GoldSpotLabel}}{{else}}黄金推荐位{{end}}</span>
+      <a href="{{if .Settings.GoldSpotActionURL}}{{.Settings.GoldSpotActionURL}}{{else}}/send.html{{end}}" class="spot-want-btn">{{if .Settings.GoldSpotActionText}}{{.Settings.GoldSpotActionText}}{{else}}我也想出现在这里{{end}}</a>
     </div>
     <div class="spot-grid">
-      {{range .SpotSites}}
-      <a href="{{siteGoURL .}}" target="_blank" rel="noopener noreferrer" class="spot-item">
+      {{range .GoldSpots}}
+      <a href="{{.URL}}" {{if ne .URL "/"}}target="_blank" rel="noopener noreferrer"{{end}} class="spot-item">
         <span class="spot-ico">
-          <img src="/favicon/{{.ID}}" alt="{{.Name}}" width="18" height="18" loading="lazy">
+          {{if .IconURL}}
+          <img src="{{.IconURL}}" alt="{{.Name}}" width="18" height="18" loading="lazy">
+          {{else if .SiteID}}
+          <img src="/favicon/{{.SiteID}}" alt="{{.Name}}" width="18" height="18" loading="lazy">
+          {{else}}
+          <span class="spot-ico-txt">{{.Name}}</span>
+          {{end}}
         </span>
         <div class="spot-meta">
           <strong>{{.Name}}</strong>
@@ -57,32 +63,27 @@
     </div>
   </section>
 
-  <!-- 顶部三列横幅 -->
+  <!-- 顶部三列横幅（后台支持上传广告图片或文字样式） -->
   <section class="panel-box index-gg">
-    <a href="/go/4" target="_blank" rel="noopener noreferrer" class="gg-banner gg-blue">
+    {{range .HomeBanners}}
+    <a href="{{.LinkURL}}" {{if .NewTab}}target="_blank" rel="noopener noreferrer"{{end}} class="gg-banner {{if .ImageURL}}has-img{{else if eq .Style "center"}}gg-center{{else if eq .Style "red"}}gg-red{{else}}gg-blue{{end}}">
+      {{if .ImageURL}}
+      <img src="{{.ImageURL}}" alt="{{.Title}}" class="gg-banner-img" loading="lazy">
+      {{else if eq .Style "center"}}
+      <div class="gg-center-title">{{.Title}}</div>
+      {{if .SubTitle}}<span class="gg-pill">{{.SubTitle}}</span>{{end}}
+      {{else}}
       <div class="gg-left">
-        <span class="gg-brand">QQ技术网</span>
-        <span class="gg-domain">WWW.QQJISHU.COM</span>
+        <span class="gg-brand">{{.Title}}</span>
+        <span class="gg-domain">{{.SubTitle}}</span>
       </div>
       <div class="gg-right">
-        <strong>十年老站</strong>
-        <small>每日更新免费活动资源线报</small>
+        <strong>{{if eq .Style "red"}}正式回归{{else}}十年老站{{end}}</strong>
+        <small>{{.Tag}}</small>
       </div>
+      {{end}}
     </a>
-    <a href="/ad.html" class="gg-banner gg-center">
-      <div class="gg-center-title">优质广告位，诚邀投放</div>
-      <span class="gg-pill">WWW.DAOHANGZHAN.COM</span>
-    </a>
-    <a href="/go/5" target="_blank" rel="noopener noreferrer" class="gg-banner gg-red">
-      <div class="gg-left">
-        <span class="gg-brand">QQ资源网</span>
-        <span class="gg-domain">WWW.QQZIYUAN.COM</span>
-      </div>
-      <div class="gg-right">
-        <strong>正式回归</strong>
-        <small>每日更新免费活动资源线报</small>
-      </div>
-    </a>
+    {{end}}
   </section>
 
   <!-- 置顶推荐区（10 站） -->
