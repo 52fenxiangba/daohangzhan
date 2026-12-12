@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -109,5 +111,61 @@ func TestEditorialReview(t *testing.T) {
 	art, _ := s.ArticleByID(0, id)
 	if art.Pending {
 		t.Fatal("发布失败")
+	}
+}
+
+func TestGrowth(t *testing.T) {
+	_, s, h := newTestApp(t)
+	s.track("search", "工具", 0)
+	s.track("ad", "", 1)
+	if s.terms()[0].Count != 1 || s.data.Traffic[0].AdClicks[1] != 1 {
+		t.Fatal("统计")
+	}
+	st := s.SitesByHomeSlot("gold")[0]
+	for i, v := range s.data.Sites {
+		if v.ID == st.ID {
+			s.data.Sites[i].Expires = map[string]int64{"gold": 1}
+		}
+	}
+	if err := s.flush(); err != nil {
+		t.Fatal(err)
+	}
+	updated, _ := s.SiteByID(st.ID)
+	if SiteHasSlot(updated, "gold") || !SiteHasSlot(updated, "top") {
+		t.Fatal("到期移出")
+	}
+	s.data.SEO = map[string]SEOFields{"home": {Title: "自定义首页标题"}}
+	for path, want := range map[string]string{"/sitemap/category/1.xml": "/html/ls/1/", "/": "自定义首页标题"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Fatal(path, w.Code)
+		}
+	}
+}
+
+func TestPushProvidersOffline(t *testing.T) {
+	a, s, _ := newTestApp(t)
+	s.data.Settings.SitemapBaseURL = "https://example.com"
+	s.data.IndexKey = "abcdef123456"
+	s.data.BaiduToken = "test"
+	orig := http.DefaultTransport
+	defer func() { http.DefaultTransport = orig }()
+	for _, engine := range []string{"bing", "baidu"} {
+		http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			data, _ := io.ReadAll(r.Body)
+			if r.Method != "POST" || r.URL.Scheme != "https" || !strings.Contains(string(data), "https://example.com/html/ls/1.html") {
+				t.Error("请求结构错误")
+			}
+			if engine == "bing" && r.URL.Host != "api.indexnow.org" || engine == "baidu" && r.URL.Host != "data.zz.baidu.com" {
+				t.Error("推送域名错误")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"success":1}`))}, nil
+		})
+		r := httptest.NewRequest("POST", "/", nil)
+		r.Form = url.Values{"engine": {engine}, "paths": {"/html/ls/1.html"}}
+		if _, err := a.pushURLs(r); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

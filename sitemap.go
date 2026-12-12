@@ -104,7 +104,7 @@ func (sm *SitemapService) buildXML(base string) ([]byte, int) {
 		{Loc: base + "/send.html", LastMod: today, ChangeFreq: "monthly", Priority: "0.5"},
 		{Loc: base + "/idea.html", LastMod: today, ChangeFreq: "monthly", Priority: "0.5"},
 	}
-	for _, c := range sm.store.Categories() {
+	for _, c := range sm.store.publicCategories() {
 		items = append(items, urlItem{
 			Loc:        fmt.Sprintf("%s/html/ls/%d.html", base, c.ID),
 			LastMod:    today,

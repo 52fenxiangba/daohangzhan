@@ -59,6 +59,7 @@ type CategoryRow struct {
 
 // PageData 为所有前台页面共享的模板渲染上下文。
 type PageData struct {
+	HotWords    []string
 	Blocks      []HomeBlock
 	BlockTitle  string
 	Title       string
@@ -380,6 +381,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /media/{file}", a.handleMediaCache)
 
 	a.registerAdminRoutes(mux)
+	a.growthRoutes(mux)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		adminBase := a.store.AdminPath()
@@ -410,6 +412,24 @@ func (a *App) render(w http.ResponseWriter, page string, data PageData) {
 	if !ok {
 		http.Error(w, "模板不存在", http.StatusInternalServerError)
 		return
+	}
+	var key string
+	switch page {
+	case "index.html":
+		key = "home"
+		data.HotWords = a.store.hotWords()
+	case "article_detail.html":
+		if data.Article.ID > 0 {
+			key = fmt.Sprint("article", data.Article.ID)
+		}
+	case "site_detail.html":
+		key = fmt.Sprint("site", data.Site.ID)
+	}
+	if key != "" {
+		seo := a.store.seo(key)
+		data.Title = first(seo.Title, data.Title)
+		data.Description = first(seo.Description, data.Description)
+		data.Keywords = first(seo.Keywords, data.Keywords)
 	}
 	if page == "index.html" {
 		data = prepareHome(data)
@@ -579,6 +599,9 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 			cur = c
 		}
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if q != "" {
+			a.store.track("search", q, 0)
+		}
 		title := fmt.Sprintf("%s分类导航 - 技术导航站", cur.Name)
 		desc := fmt.Sprintf("技术导航站%s分类精选站点目录，汇集高质量常用网址与实用资源。", cur.Name)
 		can := canonicalURL(r)
@@ -663,6 +686,7 @@ func (a *App) handleGo(w http.ResponseWriter, r *http.Request) {
 	} else if ok2 {
 		site = updated
 	}
+	a.store.track("click", "", 0)
 	http.Redirect(w, r, site.URL, http.StatusFound)
 }
 
@@ -986,6 +1010,7 @@ func (a *App) handleSendPost(w http.ResponseWriter, r *http.Request) {
 		a.renderSendPage(w, r, data)
 		return
 	}
+	go a.checkBacklink(sub)
 	a.renderSendPage(w, r, PageData{
 		FormOK: fmt.Sprintf("收录申请已提交成功（编号 #%d），站长可在后台一键审核收录！", sub.ID),
 	})
@@ -1119,6 +1144,9 @@ func (a *App) handleRobots(w http.ResponseWriter, r *http.Request) {
 		host = defaultSiteHost
 	}
 	body := fmt.Sprintf("User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /favicon/\nDisallow: /tool-favicon/\nDisallow: /channel-favicon/\nDisallow: /crawler-favicon/\nDisallow: /favicon-cache/\nDisallow: /go/\nDisallow: /captcha\nSitemap: %s://%s/sitemap.xml\n", scheme, host)
+	for _, cat := range a.store.publicCategories() {
+		body += fmt.Sprintf("Sitemap: %s://%s/sitemap/category/%d.xml\n", scheme, host, cat.ID)
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte(body))
 }
@@ -1351,6 +1379,7 @@ func main() {
 	app.sitemap.Start(crawlCtx)
 	app.monitor.Start(crawlCtx)
 	go store.autoBackup(crawlCtx)
+	go store.maintenance(crawlCtx)
 
 	srv := &http.Server{
 		Addr:              *addr,
@@ -1370,4 +1399,5 @@ func main() {
 	<-stop
 	crawlCancel()
 	_ = srv.Close()
+	_ = store.flush()
 }

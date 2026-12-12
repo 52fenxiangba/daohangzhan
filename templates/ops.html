@@ -1,6 +1,6 @@
 {{define "ops"}}
 <nav class="adm-slot-tabs" id="opsTabs">
-<button data-view="layout">首页编排</button><button data-view="quick">快速编辑与批量修改</button><button data-view="import">导入与查重</button><button data-view="category">分类与 SEO</button><button data-view="editorial">采集统计与审核</button><button data-view="trash">回收站</button><button data-view="backup">数据快照</button><button data-view="audit">操作日志</button></nav>
+<button data-view="layout">首页编排</button><button data-view="quick">快速编辑与批量修改</button><button data-view="import">导入与查重</button><button data-view="category">分类与 SEO</button><button data-view="growth">SEO 与流量</button><button data-view="editorial">采集统计与审核</button><button data-view="trash">回收站</button><button data-view="backup">数据快照</button><button data-view="audit">操作日志</button></nav>
 <section class="adm-panel" data-page="layout">
 <h2>首页编排</h2><p>拖动模块调整同一栏的顺序。数量为 0 时使用默认值。保存后刷新预览。</p>
 <form method="post" action="{{.AdminBase}}/ops">{{template "opsToken" .}}<input type="hidden" name="action" value="layout">
@@ -35,6 +35,22 @@
 <section class="adm-panel" data-page="backup"><h2>数据快照</h2><p>每天自动保留最近 30 份日备份，手动快照单独保存。仅包含数据库，媒体文件需另行备份。恢复前会自动创建快照，保留当前管理员登录信息和后台路径。</p>
 <form method="post">{{template "opsToken" .}}<input type="hidden" name="view" value="backup"><button name="action" value="snapshot">立即备份</button></form>
 {{range .Ops.Backups}}<form method="post" class="op-line">{{template "opsToken" $}}<input type="hidden" name="view" value="backup"><input type="hidden" name="file" value="{{.}}">{{.}}<input name="confirm" placeholder="输入恢复覆盖当前数据" required><button name="action" value="restore">恢复这一份</button></form>{{end}}</section>
+<section class="adm-panel" data-page="growth">
+<h2>访问趋势与横幅统计 · 最近 30 个活跃日</h2>
+<table class="adm-table"><tr><th>日期</th><th>页面访问</th><th>站点直达</th><th>搜索</th><th>左 / 中 / 右展示</th><th>左 / 中 / 右点击</th></tr>{{range .Ops.Traffic}}<tr><td>{{.Day}}</td><td>{{.Visits}}</td><td>{{.Clicks}}</td><td>{{.Searches}}</td><td>{{.Ads}}</td><td>{{.AdClicks}}</td></tr>{{end}}</table>
+<h3>热门搜索</h3>{{range .Ops.Terms}}<span class="adm-url-sub">{{.Word}} × {{.Count}}　</span>{{end}}
+<form method="post">{{template "growthToken" .}}<input class="op-wide" name="words" placeholder="空格分隔，最多 9 个；留空恢复默认" value="{{.Ops.Words}}"><button name="action" value="words">发布精选热词</button></form>
+<h3>页面 SEO</h3><p>分类请到「分类与 SEO」设置。文章和站点填写对应编号，各项留空恢复默认。</p>
+<form method="post">{{template "growthToken" .}}<select name="kind"><option value="home">首页</option><option value="site">站点</option><option value="article">文章</option></select><input name="id" type="number" placeholder="编号"><input name="title" placeholder="标题"><input name="keywords" placeholder="关键词"><input name="desc" class="op-wide" placeholder="描述"><button name="action" value="seo">保存 SEO</button></form>
+{{range $key,$v:=.Ops.SEO}}<p>{{$key}} · {{$v.Title}} / {{$v.Keywords}} / {{$v.Description}}</p>{{end}}
+<details><summary>分类 Sitemap</summary>{{range .Categories}}{{if not .Hidden}}<a href="/sitemap/category/{{.ID}}.xml" target="_blank">{{.Name}}　</a>{{end}}{{end}}</details>
+<h3>主动推送</h3><p>请先设置 Sitemap 网站根地址。百度令牌{{if .Ops.HasToken}}已设置{{else}}未设置{{end}}，IndexNow 密钥{{if .Ops.HasKey}}已设置{{else}}未设置{{end}}。提交由管理员手动触发。</p>
+<form method="post">{{template "growthToken" .}}<input type="password" name="token" autocomplete="off" placeholder="百度 token"><input type="password" name="key" autocomplete="off" placeholder="IndexNow key"><label><input type="checkbox" name="clear">清空两项</label><button name="action" value="keys">保存密钥</button></form>
+<form method="post">{{template "growthToken" .}}<textarea name="paths" placeholder="每行一个本站路径，例如 /html/ls/1.html" required class="op-wide"></textarea><select name="engine"><option value="bing">必应 IndexNow</option><option value="baidu">百度</option></select><button name="action" value="push">立即推送</button></form>
+<h3>推荐到期时间 · 北京时间，留空表示长期有效</h3>
+{{range $slot,$list:=.Ops.Slots}}<details><summary>{{$slot}} · {{len $list}} 站</summary>{{range $list}}<form method="post" class="op-line">{{template "growthToken" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="slot" value="{{$slot}}">{{.Name}}<input type="datetime-local" name="until" value="{{.Until $slot}}"><button name="action" value="expiry">保存</button></form>{{end}}</details>{{end}}
+</section>
 <section class="adm-panel" data-page="audit"><h2>后台操作请求 · 最近 500 条</h2>{{range .Ops.Audit}}<p>{{.}}</p>{{else}}暂无操作{{end}}</section>
 {{end}}
 {{define "opsToken"}}<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">{{end}}
+{{define "growthToken"}}{{template "opsToken" .}}<input type="hidden" name="view" value="growth">{{end}}

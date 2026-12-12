@@ -41,38 +41,39 @@ type Category struct {
 
 // Site 表示被收录的单个网址导航条目。
 type Site struct {
-	ID            int            `json:"id"`
-	CategoryID    int            `json:"category_id"`
-	Name          string         `json:"name"`
-	SubTitle      string         `json:"sub_title"`
-	URL           string         `json:"url"`
-	Desc          string         `json:"desc"`
-	Section       string         `json:"section"` // 兼容旧字段："top" | "featured" | "quick" | "normal"
-	HomeSlots     []string       `json:"home_slots,omitempty"`
-	SlotOrders    map[string]int `json:"slot_orders,omitempty"`
-	Highlight     string         `json:"highlight"` // "" | "red" | "pink"
-	ShowIconInCat bool           `json:"show_icon_in_cat"`
-	IconText      string         `json:"icon_text"`
-	IconBg        string         `json:"icon_bg"`
-	IconURL       string         `json:"icon_url,omitempty"`
-	Rating        int            `json:"rating"`
-	Language      string         `json:"language"`
-	QQ            string         `json:"qq"`
-	AddedAt       string         `json:"added_at"`
-	TodayClicks   int            `json:"today_clicks"`
-	MonthClicks   int            `json:"month_clicks"`
-	TotalClicks   int            `json:"total_clicks"`
-	BaiduWeight   int            `json:"baidu_weight"`
-	SogouWeight   int            `json:"sogou_weight"`
-	GoogleWeight  int            `json:"google_weight"`
-	Trend         []int          `json:"trend"`
-	TrendDate     string         `json:"trend_date,omitempty"`
-	SortOrder     int            `json:"sort_order,omitempty"`  // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
-	LinkStatus    string         `json:"link_status,omitempty"` // ""=未检测 | "ok" | "dead"
-	HTTPStatus    int            `json:"http_status,omitempty"`
-	LastCheckedAt string         `json:"last_checked_at,omitempty"`
-	LinkError     string         `json:"link_error,omitempty"`
-	MetaFetched   bool           `json:"meta_fetched,omitempty"`
+	Expires       map[string]int64 `json:"slot_expiries,omitempty"`
+	ID            int              `json:"id"`
+	CategoryID    int              `json:"category_id"`
+	Name          string           `json:"name"`
+	SubTitle      string           `json:"sub_title"`
+	URL           string           `json:"url"`
+	Desc          string           `json:"desc"`
+	Section       string           `json:"section"` // 兼容旧字段："top" | "featured" | "quick" | "normal"
+	HomeSlots     []string         `json:"home_slots,omitempty"`
+	SlotOrders    map[string]int   `json:"slot_orders,omitempty"`
+	Highlight     string           `json:"highlight"` // "" | "red" | "pink"
+	ShowIconInCat bool             `json:"show_icon_in_cat"`
+	IconText      string           `json:"icon_text"`
+	IconBg        string           `json:"icon_bg"`
+	IconURL       string           `json:"icon_url,omitempty"`
+	Rating        int              `json:"rating"`
+	Language      string           `json:"language"`
+	QQ            string           `json:"qq"`
+	AddedAt       string           `json:"added_at"`
+	TodayClicks   int              `json:"today_clicks"`
+	MonthClicks   int              `json:"month_clicks"`
+	TotalClicks   int              `json:"total_clicks"`
+	BaiduWeight   int              `json:"baidu_weight"`
+	SogouWeight   int              `json:"sogou_weight"`
+	GoogleWeight  int              `json:"google_weight"`
+	Trend         []int            `json:"trend"`
+	TrendDate     string           `json:"trend_date,omitempty"`
+	SortOrder     int              `json:"sort_order,omitempty"`  // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
+	LinkStatus    string           `json:"link_status,omitempty"` // ""=未检测 | "ok" | "dead"
+	HTTPStatus    int              `json:"http_status,omitempty"`
+	LastCheckedAt string           `json:"last_checked_at,omitempty"`
+	LinkError     string           `json:"link_error,omitempty"`
+	MetaFetched   bool             `json:"meta_fetched,omitempty"`
 }
 
 // SiteMonitorUpdate 表示单个站点的存活检测与 SEO 元信息抓取回写结果。
@@ -260,6 +261,7 @@ type FriendLink struct {
 
 // Submission 表示用户通过 /send.html 提交的网站收录申请。
 type Submission struct {
+	Backlink  string
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
 	Link      string `json:"link"`
@@ -375,33 +377,39 @@ type DashboardStats struct {
 
 // StoreData 为 JSON 文件持久化的完整数据结构。
 type StoreData struct {
-	Daily               []DailyCrawl
-	Trash               []Site
-	Audit               []string
-	LastBackup          string
-	SchemaVersion       int               `json:"schema_version,omitempty"`
-	Settings            SiteSettings      `json:"settings"`
-	Categories          []Category        `json:"categories"`
-	Sites               []Site            `json:"sites"`
-	Softwares           []SoftwareItem    `json:"softwares"`
-	Articles            []Article         `json:"articles"`
-	Tools               []ToolItem        `json:"tools"`
-	FriendLinks         []FriendLink      `json:"friend_links"`
-	Submissions         []Submission      `json:"submissions"`
-	Feedbacks           []Feedback        `json:"feedbacks"`
-	CrawlSources        []CrawlSource     `json:"crawl_sources,omitempty"`
-	CrawlLogs           []CrawlLog        `json:"crawl_logs,omitempty"`
-	ResourceChannels    []ResourceChannel `json:"resource_channels,omitempty"`
-	ChannelsInitialized bool              `json:"channels_initialized,omitempty"`
-	AppliedSeedPacks    []string          `json:"applied_seed_packs,omitempty"`
-	BaseToday           int               `json:"base_today"`
-	BaseMonth           int               `json:"base_month"`
-	BaseTotal           int               `json:"base_total"`
+	IndexKey, BaiduToken string
+	Traffic              []Traffic
+	Searches             map[string]int
+	SEO                  map[string]SEOFields
+	HotWords             []string
+	Daily                []DailyCrawl
+	Trash                []Site
+	Audit                []string
+	LastBackup           string
+	SchemaVersion        int               `json:"schema_version,omitempty"`
+	Settings             SiteSettings      `json:"settings"`
+	Categories           []Category        `json:"categories"`
+	Sites                []Site            `json:"sites"`
+	Softwares            []SoftwareItem    `json:"softwares"`
+	Articles             []Article         `json:"articles"`
+	Tools                []ToolItem        `json:"tools"`
+	FriendLinks          []FriendLink      `json:"friend_links"`
+	Submissions          []Submission      `json:"submissions"`
+	Feedbacks            []Feedback        `json:"feedbacks"`
+	CrawlSources         []CrawlSource     `json:"crawl_sources,omitempty"`
+	CrawlLogs            []CrawlLog        `json:"crawl_logs,omitempty"`
+	ResourceChannels     []ResourceChannel `json:"resource_channels,omitempty"`
+	ChannelsInitialized  bool              `json:"channels_initialized,omitempty"`
+	AppliedSeedPacks     []string          `json:"applied_seed_packs,omitempty"`
+	BaseToday            int               `json:"base_today"`
+	BaseMonth            int               `json:"base_month"`
+	BaseTotal            int               `json:"base_total"`
 }
 
 // Store 管理导航站的内存索引与 JSON 文件落盘。
 // shortcut: 单文件 JSON + sync.RWMutex 持久化，适合单实例中小并发；高并发写入或多实例部署时升级为 SQLite/PostgreSQL。
 type Store struct {
+	dirty    bool
 	mu       sync.RWMutex
 	filePath string
 	data     StoreData
@@ -1378,6 +1386,9 @@ func NormalizeHomeSlots(slots []string) []string {
 }
 
 func SiteHasSlot(site Site, slot string) bool {
+	if until := site.Expires[slot]; until > 0 && until <= time.Now().Unix() {
+		return false
+	}
 	if slot == "normal" {
 		return len(site.HomeSlots) == 0
 	}
@@ -1391,6 +1402,11 @@ func SiteHasSlot(site Site, slot string) bool {
 
 func syncLegacySection(site *Site) {
 	site.HomeSlots = NormalizeHomeSlots(site.HomeSlots)
+	for key := range site.Expires {
+		if !SiteHasSlot(*site, key) {
+			delete(site.Expires, key)
+		}
+	}
 	for _, pref := range []string{"top", "featured", "quick"} {
 		if SiteHasSlot(*site, pref) {
 			site.Section = pref
@@ -1437,6 +1453,7 @@ func sortSitesBySlot(list []Site, slot string) {
 
 // 站点列表会在解锁后渲染，排序映射和推荐位切片不能与写入方共享。
 func siteSnapshot(item Site) Site {
+	item.Expires = maps.Clone(item.Expires)
 	item.SlotOrders = maps.Clone(item.SlotOrders)
 	item.HomeSlots = append([]string(nil), item.HomeSlots...)
 	return item
@@ -1613,6 +1630,12 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 				old := s.data.Sites[i]
 				if site.URL != old.URL && site.IconURL == old.IconURL {
 					site.IconURL = ""
+				}
+				site.Expires = maps.Clone(old.Expires)
+				for k := range site.Expires {
+					if !SiteHasSlot(site, k) {
+						delete(site.Expires, k)
+					}
 				}
 				site.AddedAt = old.AddedAt
 				if overrideClicks {
@@ -1800,6 +1823,7 @@ func (s *Store) UpdateSitesBatch(ids []int, section, highlight, showIconMode str
 		}
 		if section == "normal" {
 			s.data.Sites[i].HomeSlots = nil
+			s.data.Sites[i].Expires = nil
 			s.data.Sites[i].SlotOrders = nil
 			s.data.Sites[i].Section = "normal"
 		} else if isValidHomeSlot(section) {

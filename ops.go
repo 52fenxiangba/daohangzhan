@@ -111,6 +111,11 @@ func (s *Store) visible(id int) bool {
 }
 
 type OpsData struct {
+	Traffic                    []Traffic
+	Terms                      []Term
+	Words                      string
+	HasKey, HasToken           bool
+	SEO                        map[string]SEOFields
 	Daily                      []DailyCrawl
 	Editorial                  []Article
 	Blocks                     []HomeBlock
@@ -149,6 +154,9 @@ func (a *App) dispatch(mux *http.ServeMux, w http.ResponseWriter, r *http.Reques
 				}()
 			}
 		}
+	}
+	if r.Method == "GET" && !strings.HasPrefix(r.URL.Path, "/admin") && (r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html")) {
+		a.store.track("visit", "", 0)
 	}
 	mux.ServeHTTP(w, r)
 }
@@ -234,6 +242,14 @@ func (a *App) ops(w http.ResponseWriter, r *http.Request) {
 		o.Slots[slot] = s.SitesByHomeSlot(slot)
 	}
 	s.mu.RLock()
+	o.Traffic = append([]Traffic(nil), s.data.Traffic...)
+	o.Words = strings.Join(s.data.HotWords, " ")
+	o.HasKey = s.data.IndexKey != ""
+	o.HasToken = s.data.BaiduToken != ""
+	o.SEO = map[string]SEOFields{}
+	for k, v := range s.data.SEO {
+		o.SEO[k] = v
+	}
 	o.Daily = append([]DailyCrawl(nil), s.data.Daily...)
 	for _, art := range s.data.Articles {
 		if o.Query == "" || strings.Contains(strings.ToLower(art.Title), strings.ToLower(o.Query)) {
@@ -255,6 +271,7 @@ func (a *App) ops(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 	sort.Slice(o.Duplicates, func(i, j int) bool { return domain(o.Duplicates[i].URL) < domain(o.Duplicates[j].URL) })
 	o.Matches = cut(s.SitesByCategory(0, o.Query), 80)
+	o.Terms = s.terms()
 	d.Ops = o
 	a.renderAdmin(w, "admin.html", d)
 }
@@ -264,6 +281,9 @@ func (a *App) applyOps(r *http.Request) (string, error) {
 	act := f("action")
 	id := num(f("id"))
 	cat := num(f("cat"))
+	if act == "push" {
+		return a.pushURLs(r)
+	}
 	if act == "editorial" {
 		return a.articleActions(r)
 	}
@@ -282,6 +302,8 @@ func (a *App) applyOps(r *http.Request) (string, error) {
 	}
 	bad := errors.New("操作参数无效，请刷新后重试")
 	switch act {
+	case "seo", "keys", "words", "expiry":
+		return "已更新", s.growthSave(r)
 	case "snapshot":
 		return "已生成快照", s.snapshotLocked("manual")
 	case "restore":

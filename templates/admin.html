@@ -460,7 +460,7 @@
               <td>#{{.ID}}</td>
               <td><strong>{{.Name}}</strong></td>
               <td><a href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{.Link}}</a></td>
-              <td>{{.Remark}}</td>
+              <td>{{.Remark}}<br>友情链接 · {{if .Backlink}}{{.Backlink}}{{else}}待检测{{end}}</td>
               <td>{{.CreatedAt}}</td>
               <td><span class="status-pill {{if eq .Status "已收录"}}st-ok{{else if eq .Status "已拒绝"}}st-err{{else}}st-wait{{end}}">{{.Status}}</span></td>
               <td class="adm-ops">

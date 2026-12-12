@@ -14,6 +14,7 @@
       <a href="https://www.baidu.com/s?ie=utf-8&wd=%E6%8A%80%E6%9C%AF%E5%AF%BC%E8%88%AA" target="_blank" rel="noopener noreferrer" class="search-btn" id="heroSearchBtn">搜索一下</a>
     </form>
     <div class="hotUl" id="hotKeywords">
+      {{if .HotWords}}{{range .HotWords}}<button type="button" class="hot-tag" data-kw="{{.}}">{{.}}</button>{{end}}{{else}}
       <button type="button" class="hot-tag" data-kw="导航站">导航站</button>
       <button type="button" class="hot-tag" data-kw="导航天下">导航天下</button>
       <button type="button" class="hot-tag" data-kw="技术导航">技术导航</button>
@@ -22,7 +23,7 @@
       <button type="button" class="hot-tag" data-kw="爱Q生活网">爱Q生活网</button>
       <button type="button" class="hot-tag" data-kw="小刀娱乐网">小刀娱乐网</button>
       <button type="button" class="hot-tag" data-kw="技术QQ导航">技术QQ导航</button>
-      <button type="button" class="hot-tag" data-kw="技术导航站">技术导航站</button>
+      <button type="button" class="hot-tag" data-kw="技术导航站">技术导航站</button>{{end}}
     </div>
   </div>
   <div class="wave-wrapper wave-animation" aria-hidden="true">
@@ -67,8 +68,8 @@
 {{if and (eq .Key "ads") (not .Off)}}{{with $.ForBlock .}}
 {{if .BlockTitle}}<h2 class="box-title">{{.BlockTitle}}</h2>{{end}}  <!-- 顶部三列横幅（后台支持上传广告图片或文字样式） -->
   <section class="panel-box index-gg">
-    {{range .HomeBanners}}
-    <a href="{{.LinkURL}}" {{if .NewTab}}target="_blank" rel="noopener noreferrer"{{end}} class="gg-banner {{if .ImageURL}}has-img{{else if eq .Style "center"}}gg-center{{else if eq .Style "red"}}gg-red{{else}}gg-blue{{end}}">
+    {{range $ad, $banner := .HomeBanners}}
+    <a data-banner="{{$ad}}" href="{{.LinkURL}}" {{if .NewTab}}target="_blank" rel="noopener noreferrer"{{end}} class="gg-banner {{if .ImageURL}}has-img{{else if eq .Style "center"}}gg-center{{else if eq .Style "red"}}gg-red{{else}}gg-blue{{end}}">
       {{if .ImageURL}}
       <img src="{{.ImageURL}}" alt="{{.Title}}" class="gg-banner-img" loading="lazy">
       {{else if eq .Style "center"}}
