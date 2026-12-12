@@ -129,6 +129,8 @@ type AdminPageData struct {
 	CrawlSources     []CrawlSource
 	EditSource       *CrawlSource
 	EditChannel      *ResourceChannel
+	EditArticle      *Article
+	EditArticleBody  string
 	CrawlLogs        []CrawlLog
 	ResourceChannels []ResourceChannel
 	R2HasSecret      bool
@@ -171,6 +173,7 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/articles/save", a.handleAdminArticlesSave)
 	mux.HandleFunc("POST /admin/articles/views", a.handleAdminArticleViewsSave)
 	mux.HandleFunc("POST /admin/articles/delete", a.handleAdminArticlesDelete)
+	mux.HandleFunc("POST /admin/articles/batch-delete", a.handleAdminArticlesBatchDelete)
 	mux.HandleFunc("POST /admin/softwares/save", a.handleAdminSoftwaresSave)
 	mux.HandleFunc("POST /admin/softwares/views", a.handleAdminSoftwareViewsSave)
 	mux.HandleFunc("POST /admin/softwares/delete", a.handleAdminSoftwaresDelete)
@@ -839,6 +842,39 @@ func (a *App) handleAdminContent(w http.ResponseWriter, r *http.Request) {
 			data.EditChannel = &ch
 		}
 	}
+	if editArtID, _ := strconv.Atoi(r.URL.Query().Get("edit_art")); editArtID > 0 {
+		if art, found := a.store.ArticleByID(0, editArtID); found {
+			// 编辑第三方采集文章时，若尚未缓存本地镜像正文，自动按需抓取一次供后台直接图文排版修改
+			if art.ExternalURL != "" && art.ContentHTML == "" && art.Content == "" && isSafeHTTPURL(art.ExternalURL) && a.crawler != nil {
+				ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+				summary, safeHTML, ferr := a.crawler.FetchArticleLocalMirror(ctx, art, a.media)
+				cancel()
+				if ferr == nil && safeHTML != "" {
+					if updated, saved, err2 := a.store.SaveArticleSnapshot(art.ID, summary, safeHTML); err2 == nil && saved {
+						art = updated
+					} else {
+						art.Summary = summary
+						art.ContentHTML = safeHTML
+					}
+				}
+			}
+			data.EditArticle = &art
+			if art.ContentHTML != "" {
+				data.EditArticleBody = art.ContentHTML
+			} else if strings.TrimSpace(art.Content) != "" {
+				var sb strings.Builder
+				for _, line := range strings.Split(art.Content, "\n") {
+					line = strings.TrimSpace(line)
+					if line != "" {
+						sb.WriteString("<p>")
+						sb.WriteString(template.HTMLEscapeString(line))
+						sb.WriteString("</p>")
+					}
+				}
+				data.EditArticleBody = sb.String()
+			}
+		}
+	}
 	a.renderAdmin(w, "admin.html", data)
 }
 
@@ -847,8 +883,30 @@ func (a *App) handleAdminArticlesSave(w http.ResponseWriter, r *http.Request) {
 	if !ok || !a.verifyAdminCSRF(w, r, sess) {
 		return
 	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
 	kind, _ := strconv.Atoi(r.FormValue("kind"))
 	views, _ := strconv.Atoi(r.FormValue("views"))
+	extURL := strings.TrimSpace(r.FormValue("external_url"))
+	if id > 0 {
+		art, err := a.store.UpdateArticle(
+			id,
+			kind,
+			r.FormValue("source_name"),
+			r.FormValue("badge"),
+			r.FormValue("title"),
+			r.FormValue("summary"),
+			r.FormValue("content"),
+			r.FormValue("content_html"),
+			extURL,
+			views,
+		)
+		if err != nil {
+			a.adminRedirect(w, r, "/admin/content?edit_art="+strconv.Itoa(id), "", err.Error())
+			return
+		}
+		a.adminRedirect(w, r, "/admin/content", "文章「"+art.Title+"」已保存修改", "")
+		return
+	}
 	art, err := a.store.AddArticleWithOptions(
 		kind,
 		r.FormValue("source_name"),
@@ -862,6 +920,9 @@ func (a *App) handleAdminArticlesSave(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.adminRedirect(w, r, "/admin/content", "", err.Error())
 		return
+	}
+	if extURL != "" && isSafeHTTPURL(extURL) {
+		_, _ = a.store.UpdateArticle(art.ID, art.Kind, art.SourceName, art.Badge, art.Title, art.Summary, art.Content, art.ContentHTML, extURL, art.Views)
 	}
 	a.adminRedirect(w, r, "/admin/content", "文章「"+art.Title+"」发布成功", "")
 }
@@ -891,6 +952,23 @@ func (a *App) handleAdminArticlesDelete(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	a.adminRedirect(w, r, "/admin/content", "文章已删除", "")
+}
+
+func (a *App) handleAdminArticlesBatchDelete(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	var ids []int
+	for _, raw := range r.Form["ids"] {
+		ids = append(ids, parseIDCSV(raw)...)
+	}
+	deleted, err := a.store.DeleteArticlesBatch(ids)
+	if err != nil {
+		a.adminRedirect(w, r, "/admin/content", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/content", fmt.Sprintf("已批量删除 %d 篇文章", deleted), "")
 }
 
 func (a *App) handleAdminSoftwaresSave(w http.ResponseWriter, r *http.Request) {

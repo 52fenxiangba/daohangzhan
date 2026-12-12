@@ -95,7 +95,7 @@ if ($LASTEXITCODE -ne 0) { throw 'arm64 编译失败' }
 
 $env:CGO_ENABLED = $prevCgo; $env:GOOS = $prevOs; $env:GOARCH = $prevArch
 
-$packMode = if ($Type -eq 'fix' -and -not $FullPackage) { 'upgrade' } else { 'both' }
+$packMode = if ($FullPackage) { 'both' } else { 'upgrade' }
 & $goExe run (Join-Path $PSScriptRoot 'pack_bt.go') -root $root -amd64 $amdBin -arm64 $armBin -out (Join-Path $root 'dist') -version $newTag -mode $packMode
 if ($LASTEXITCODE -ne 0) { throw '宝塔打包失败' }
 Remove-Item $stageDir -Recurse -Force -ErrorAction SilentlyContinue

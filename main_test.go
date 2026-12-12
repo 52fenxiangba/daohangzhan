@@ -1737,3 +1737,178 @@ func TestChannelsEditDeleteCrawlerFaviconAndNonDestructiveUpgrade(t *testing.T) 
 		t.Fatalf("升级覆盖了站长自定义的联系方式: got=%q", reloaded.Settings().ContactQQ)
 	}
 }
+
+func TestQQDHTXImportAndArticleEditBatchDelete(t *testing.T) {
+	// 1. 验证 seed_qqdhtx.json 可正常嵌入读取且站点数与网址合法
+	rawSeed, err := embeddedFS.ReadFile("seed_qqdhtx.json")
+	if err != nil {
+		t.Fatalf("读取嵌入 seed_qqdhtx.json 失败: %v", err)
+	}
+	var qqdSeed struct {
+		Sites []struct {
+			Name string `json:"name"`
+			URL  string `json:"url"`
+		} `json:"sites"`
+	}
+	if err := json.Unmarshal(rawSeed, &qqdSeed); err != nil {
+		t.Fatalf("解析 seed_qqdhtx.json 失败: %v", err)
+	}
+	if len(qqdSeed.Sites) == 0 {
+		t.Fatalf("seed_qqdhtx.json 站点数为 0")
+	}
+	for _, s := range qqdSeed.Sites {
+		if !isSafeHTTPURL(s.URL) || strings.Contains(strings.ToLower(s.URL), "qqdhtx.com") {
+			t.Fatalf("seed_qqdhtx.json 存在非法或站内自指链接: %+v", s)
+		}
+	}
+
+	// 2. 模拟老服务器已有完整库（无 AppliedSeedPacks），重启自动无损合入 qqdhtx 站点且不覆盖已有数据
+	srvPath := filepath.Join(t.TempDir(), "legacy_no_qqdhtx.json")
+	baseStore, err := NewStore("")
+	if err != nil {
+		t.Fatalf("初始化基础库失败: %v", err)
+	}
+	customSite, err := baseStore.SaveSite(Site{
+		CategoryID: 1,
+		Name:       "老服自建站点",
+		URL:        "https://keep-me-forever.example.test/",
+		Desc:       "不可覆盖",
+		Section:    "top",
+	})
+	if err != nil {
+		t.Fatalf("添加自建站失败: %v", err)
+	}
+	_ = baseStore.UpdateSettings("老服导航", "desc", "kw", "keep@server.test", "ICP", "Copy")
+	baseData := baseStore.data
+	baseData.AppliedSeedPacks = nil
+	// 剔除一个 qqdhtx 独有站点以便测试首次导入及后续删后不复活
+	sampleURL := qqdSeed.Sites[0].URL
+	sampleHost := strings.ToLower(hostFromURL(sampleURL))
+	keptSites := make([]Site, 0, len(baseData.Sites))
+	for _, s := range baseData.Sites {
+		if strings.ToLower(hostFromURL(s.URL)) == sampleHost {
+			continue
+		}
+		keptSites = append(keptSites, s)
+	}
+	baseData.Sites = keptSites
+	rawSrv, _ := json.Marshal(baseData)
+	if err := os.WriteFile(srvPath, rawSrv, 0o644); err != nil {
+		t.Fatalf("写入老服库失败: %v", err)
+	}
+
+	upgraded, err := NewStore(srvPath)
+	if err != nil {
+		t.Fatalf("升级老服库失败: %v", err)
+	}
+	if _, ok := upgraded.SiteByID(customSite.ID); !ok || upgraded.Settings().ContactQQ != "keep@server.test" {
+		t.Fatalf("增量导入覆盖了老服自建数据或联系方式")
+	}
+	if !hasSeedPack(upgraded.data.AppliedSeedPacks, seedPackQQDHTX) {
+		t.Fatalf("AppliedSeedPacks 未记录 %s", seedPackQQDHTX)
+	}
+	var importedID int
+	for _, s := range upgraded.SitesByCategory(0, "") {
+		if strings.ToLower(hostFromURL(s.URL)) == sampleHost {
+			importedID = s.ID
+			break
+		}
+	}
+	if importedID == 0 {
+		t.Fatalf("老服库升级后未无损追加 qqdhtx 新站点: %s", sampleHost)
+	}
+	// 删除一条新导入站点，再重启应保持删除状态绝不复活
+	if err := upgraded.DeleteSite(importedID); err != nil {
+		t.Fatalf("删除新导入站点失败: %v", err)
+	}
+	reloaded, err := NewStore(srvPath)
+	if err != nil {
+		t.Fatalf("二次重启失败: %v", err)
+	}
+	if _, ok := reloaded.SiteByID(importedID); ok {
+		t.Fatalf("已删除的新导入站点在重启后复活")
+	}
+
+	// 3. 登录后台验证「编辑第三方与站内已发布文章」和「批量删除已发布文章」
+	_, store, handler := newTestApp(t)
+	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
+		"username": {"admin"},
+		"password": {"admin123"},
+	}.Encode()))
+	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recLogin := httptest.NewRecorder()
+	handler.ServeHTTP(recLogin, reqLogin)
+	adminCookie := recLogin.Result().Cookies()[0]
+
+	reqContent := httptest.NewRequest(http.MethodGet, "/admin/content", nil)
+	reqContent.AddCookie(adminCookie)
+	recContent := httptest.NewRecorder()
+	handler.ServeHTTP(recContent, reqContent)
+	csrf := regexp.MustCompile(`name="csrf_token"\s+value="([^"]+)"`).FindStringSubmatch(recContent.Body.String())[1]
+
+	// 准备一篇第三方采集文章与两篇站内文章
+	_, _, err = store.IngestCrawledArticles(CrawlSource{
+		ID: 88, Name: "爱Q生活网", TargetKind: 3, Badge: "第三方",
+	}, []CrawledItem{{
+		Title:       "第三方原文章标题",
+		URL:         "https://third-edit.example.test/post/1",
+		PublishedAt: time.Now().Format("2006-01-02 15:04:05"),
+		HasDate:     true,
+	}})
+	if err != nil {
+		t.Fatalf("注入第三方文章失败: %v", err)
+	}
+	thirdArt := store.Articles(3)[0]
+	local1, _ := store.AddArticleWithOptions(3, "技术导航", "技术导航", "站内测试文章1", "摘要1", "正文1", "<p>正文1</p>", 10)
+	local2, _ := store.AddArticleWithOptions(3, "技术导航", "技术导航", "站内测试文章2", "摘要2", "正文2", "<p>正文2</p>", 20)
+
+	// 打开编辑页验证回填
+	reqEditView := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/admin/content?edit_art=%d", thirdArt.ID), nil)
+	reqEditView.AddCookie(adminCookie)
+	recEditView := httptest.NewRecorder()
+	handler.ServeHTTP(recEditView, reqEditView)
+	if recEditView.Code != http.StatusOK || !strings.Contains(recEditView.Body.String(), "第三方原文章标题") {
+		t.Fatalf("编辑第三方文章页面未正确回填: code=%d", recEditView.Code)
+	}
+
+	// 保存编辑第三方文章（保留原 ID、修改标题/排版正文/外链/点击量）
+	reqEditSave := httptest.NewRequest(http.MethodPost, "/admin/articles/save", strings.NewReader(url.Values{
+		"csrf_token":   {csrf},
+		"id":           {fmt.Sprintf("%d", thirdArt.ID)},
+		"kind":         {"3"},
+		"source_name":  {"爱Q生活网"},
+		"badge":        {"精选编辑"},
+		"title":        {"第三方文章已被后台修改"},
+		"summary":      {"更新后的摘要"},
+		"views":        {"666"},
+		"external_url": {"https://third-edit.example.test/post/updated"},
+		"content_html": {"<h2>修改后小标题</h2><p>修改后正文内容</p>"},
+	}.Encode()))
+	reqEditSave.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqEditSave.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqEditSave)
+
+	updatedArt, ok := store.ArticleByID(3, thirdArt.ID)
+	if !ok || updatedArt.Title != "第三方文章已被后台修改" || updatedArt.Views != 666 || !strings.Contains(updatedArt.ContentHTML, "修改后小标题") {
+		t.Fatalf("编辑第三方文章未保存成功: %+v", updatedArt)
+	}
+
+	// 批量删除 local1 与 local2，保留 thirdArt
+	reqBatchDel := httptest.NewRequest(http.MethodPost, "/admin/articles/batch-delete", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"ids":        {fmt.Sprintf("%d,%d", local1.ID, local2.ID)},
+	}.Encode()))
+	reqBatchDel.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqBatchDel.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqBatchDel)
+
+	if _, ok := store.ArticleByID(0, local1.ID); ok {
+		t.Fatalf("批量删除后 local1 仍存在")
+	}
+	if _, ok := store.ArticleByID(0, local2.ID); ok {
+		t.Fatalf("批量删除后 local2 仍存在")
+	}
+	if _, ok := store.ArticleByID(0, thirdArt.ID); !ok {
+		t.Fatalf("批量删除误删了未选中的 thirdArt")
+	}
+}

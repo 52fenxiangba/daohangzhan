@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-//go:embed templates/*.html static/css/* static/js/* static/img/tools/* seed_bidianer.json seed_daohangtx.json VERSION
+//go:embed templates/*.html static/css/* static/js/* static/img/tools/* seed_bidianer.json seed_daohangtx.json seed_qqdhtx.json VERSION
 var embeddedFS embed.FS
 
 // buildVersion 允许在编译时通过 -ldflags "-X main.buildVersion=vX.Y.Z" 注入版本号。

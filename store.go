@@ -20,6 +20,7 @@ import (
 
 const (
 	currentSchemaVersion = 2
+	seedPackQQDHTX       = "qqdhtx-20261212"
 	defaultContactInfo   = "52fenxiangba@gamil.com"
 	defaultSiteHost      = "daohang.52fxb.com"
 	defaultSiteBaseURL   = "https://daohang.52fxb.com"
@@ -345,6 +346,7 @@ type StoreData struct {
 	CrawlLogs           []CrawlLog        `json:"crawl_logs,omitempty"`
 	ResourceChannels    []ResourceChannel `json:"resource_channels,omitempty"`
 	ChannelsInitialized bool              `json:"channels_initialized,omitempty"`
+	AppliedSeedPacks    []string          `json:"applied_seed_packs,omitempty"`
 	BaseToday           int               `json:"base_today"`
 	BaseMonth        int               `json:"base_month"`
 	BaseTotal        int               `json:"base_total"`
@@ -586,6 +588,12 @@ func (s *Store) migrateDefaultsLocked() bool {
 			existingCh[def.Name] = true
 		}
 		s.data.ChannelsInitialized = true
+		changed = true
+	}
+	// 一次性增量种子包无损导入：按域名去重仅追加新增站点，绝不修改或复活服务器已增删改的数据
+	if !hasSeedPack(s.data.AppliedSeedPacks, seedPackQQDHTX) {
+		mergeSeedFile("seed_qqdhtx.json", &s.data.Categories, &s.data.Sites)
+		s.data.AppliedSeedPacks = append(s.data.AppliedSeedPacks, seedPackQQDHTX)
 		changed = true
 	}
 
@@ -2084,6 +2092,69 @@ func (s *Store) UpdateArticleViews(id, views int) error {
 	return errors.New("文章不存在")
 }
 
+func hasSeedPack(list []string, name string) bool {
+	for _, item := range list {
+		if item == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) UpdateArticle(id, kind int, sourceName, badge, title, summary, content, contentHTML, externalURL string, views int) (Article, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return Article{}, errors.New("文章标题不能为空")
+	}
+	if kind != 1 && kind != 3 {
+		kind = 3
+	}
+	badge = strings.TrimSpace(badge)
+	if badge == "" {
+		badge = "第三方"
+		if kind == 1 {
+			badge = "新鲜趣事"
+		}
+	}
+	sourceName = strings.TrimSpace(sourceName)
+	if sourceName == "" {
+		sourceName = "技术导航"
+	}
+	externalURL = strings.TrimSpace(externalURL)
+	if externalURL != "" && !isSafeHTTPURL(externalURL) {
+		return Article{}, errors.New("原文链接必须为合法 http/https 地址（站内文章请留空）")
+	}
+	if views < 0 {
+		views = 0
+	}
+	safeHTML := sanitizeRichHTML(contentHTML)
+	plainContent := strings.TrimSpace(content)
+	if plainContent == "" && safeHTML != "" {
+		plainContent = cleanText(safeHTML)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.data.Articles {
+		if s.data.Articles[i].ID == id {
+			art := s.data.Articles[i]
+			art.Kind = kind
+			art.SourceName = sourceName
+			art.Badge = badge
+			art.CoverLabel = badge
+			art.Title = title
+			art.Summary = strings.TrimSpace(summary)
+			art.Content = plainContent
+			art.ContentHTML = safeHTML
+			art.ExternalURL = externalURL
+			art.Views = views
+			s.data.Articles[i] = art
+			return art, s.saveLocked()
+		}
+	}
+	return Article{}, errors.New("要编辑的文章不存在")
+}
+
 func (s *Store) DeleteArticle(id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2094,6 +2165,37 @@ func (s *Store) DeleteArticle(id int) error {
 		}
 	}
 	return errors.New("文章不存在")
+}
+
+func (s *Store) DeleteArticlesBatch(ids []int) (int, error) {
+	if len(ids) == 0 {
+		return 0, errors.New("请先勾选要删除的文章")
+	}
+	delSet := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			delSet[id] = true
+		}
+	}
+	if len(delSet) == 0 {
+		return 0, errors.New("未找到有效的文章 ID")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := make([]Article, 0, len(s.data.Articles))
+	deleted := 0
+	for _, item := range s.data.Articles {
+		if delSet[item.ID] {
+			deleted++
+			continue
+		}
+		kept = append(kept, item)
+	}
+	if deleted == 0 {
+		return 0, errors.New("选中的文章不存在或已被删除")
+	}
+	s.data.Articles = kept
+	return deleted, s.saveLocked()
 }
 
 func (s *Store) CrawlSources() []CrawlSource {
@@ -3247,6 +3349,7 @@ func defaultSeedData() StoreData {
 	sites = append(sites, extraSeedSites()...)
 	mergeSeedFile("seed_bidianer.json", &categories, &sites)
 	mergeSeedFile("seed_daohangtx.json", &categories, &sites)
+	mergeSeedFile("seed_qqdhtx.json", &categories, &sites)
 	calibrateSiteWeights(sites)
 	promoteHighWeightHomeSections(sites)
 
@@ -3270,6 +3373,7 @@ func defaultSeedData() StoreData {
 		CrawlSources:        defaultCrawlSources(),
 		ResourceChannels:    defaultResourceChannels(),
 		ChannelsInitialized: true,
+		AppliedSeedPacks:    []string{seedPackQQDHTX},
 		BaseToday:           34,
 		BaseMonth:    2350,
 		BaseTotal:    0,

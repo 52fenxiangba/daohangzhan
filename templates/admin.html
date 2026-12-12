@@ -508,23 +508,28 @@
     </section>
 
     <section class="adm-grid-2">
-      <div class="adm-panel">
-        <h2>发布文章 / 资源线报</h2>
+      <div class="adm-panel" id="articleEditorPanel">
+        <div class="adm-panel-head">
+          <h2>{{if .EditArticle}}编辑文章 #{{.EditArticle.ID}}{{if .EditArticle.AutoCrawled}}（第三方采集）{{end}}{{else}}发布文章 / 资源线报{{end}}</h2>
+          {{if .EditArticle}}<a href="{{$.AdminBase}}/content" class="adm-btn adm-btn-ghost">取消编辑</a>{{end}}
+        </div>
         <form method="post" action="{{$.AdminBase}}/articles/save" class="adm-form-stack">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="id" value="{{if .EditArticle}}{{.EditArticle.ID}}{{else}}0{{end}}">
           <label>类型
             <select name="kind">
-              <option value="3">资源更新线报（技术导航默认只读此项站内文章）</option>
-              <option value="1">新鲜趣事图文（首页右栏）</option>
+              <option value="3" {{if .EditArticle}}{{if eq .EditArticle.Kind 3}}selected{{end}}{{end}}>资源更新线报（技术导航默认只读此项站内文章）</option>
+              <option value="1" {{if .EditArticle}}{{if eq .EditArticle.Kind 1}}selected{{end}}{{end}}>新鲜趣事图文（首页右栏）</option>
             </select>
           </label>
-          <label>栏目来源（填「技术导航」或自定义站内目录名）<input type="text" name="source_name" value="技术导航"></label>
-          <label>标签（如：技术导航 / 站内原创 / 第三方）<input type="text" name="badge" value="技术导航"></label>
-          <label>文章标题 *<input type="text" name="title" required></label>
+          <label>栏目来源（填「技术导航」或第三方/自定义目录名）<input type="text" name="source_name" value="{{if .EditArticle}}{{.EditArticle.SourceName}}{{else}}技术导航{{end}}"></label>
+          <label>标签（如：技术导航 / 站内原创 / 第三方）<input type="text" name="badge" value="{{if .EditArticle}}{{.EditArticle.Badge}}{{else}}技术导航{{end}}"></label>
+          <label>文章标题 *<input type="text" name="title" value="{{if .EditArticle}}{{.EditArticle.Title}}{{end}}" required></label>
           <div class="adm-inline-pair">
-            <label style="flex:2;">导读摘要<input type="text" name="summary"></label>
-            <label style="flex:1;">初始围观/点击量<input type="number" name="views" min="1" value="1"></label>
+            <label style="flex:2;">导读摘要<input type="text" name="summary" value="{{if .EditArticle}}{{.EditArticle.Summary}}{{end}}"></label>
+            <label style="flex:1;">围观/点击量<input type="number" name="views" min="0" value="{{if .EditArticle}}{{.EditArticle.Views}}{{else}}1{{end}}"></label>
           </div>
+          <label>原文链接（第三方文章可修改或清空；站内原创文章留空）<input type="url" name="external_url" value="{{if .EditArticle}}{{.EditArticle.ExternalURL}}{{end}}" placeholder="https://...（站内文章留空）"></label>
           <label>图文正文（支持排版、表格与本地上传/转存插图）</label>
           <div class="adm-rte-wrap" data-rte="article">
             <div class="adm-rte-toolbar">
@@ -543,9 +548,9 @@
               <button type="button" class="adm-rte-btn" data-action="source">HTML源码</button>
             </div>
             <div class="adm-rte-editor" contenteditable="true" data-placeholder="在此输入文章正文，可直接粘贴排版内容或点击「上传图片」插图..."></div>
-            <textarea name="content_html" class="adm-rte-source" rows="8" style="display:none;"></textarea>
+            <textarea name="content_html" class="adm-rte-source" rows="8" style="display:none;">{{.EditArticleBody}}</textarea>
           </div>
-          <button type="submit" class="adm-btn adm-btn-primary">发布文章</button>
+          <button type="submit" class="adm-btn adm-btn-primary">{{if .EditArticle}}保存文章修改{{else}}发布文章{{end}}</button>
         </form>
       </div>
       <div class="adm-panel">
@@ -577,14 +582,28 @@
     </section>
 
     <section class="adm-panel">
-      <h2>已发布文章 ({{len .Articles}})</h2>
-      <table class="adm-table">
-        <thead><tr><th>ID</th><th>来源</th><th>标题</th><th>围观/点击量</th><th>日期</th><th>操作</th></tr></thead>
+      <div class="adm-panel-head">
+        <h2>已发布文章 ({{len .Articles}})</h2>
+        <div class="adm-inline-actions">
+          <select id="artSourceFilter" class="adm-input-sm" style="height:32px;">
+            <option value="">全部来源（筛选后可一键全选）</option>
+          </select>
+          <span id="artSelectedCount" class="adm-url-sub">已选 0 篇</span>
+          <form method="post" action="{{$.AdminBase}}/articles/batch-delete" id="batchDeleteArticlesForm" class="adm-inline-form">
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <input type="hidden" name="ids" id="batchDeleteArticleIds" value="">
+            <button type="submit" id="batchDeleteArticlesBtn" class="adm-btn adm-btn-danger" disabled>批量删除选中</button>
+          </form>
+        </div>
+      </div>
+      <table class="adm-table" id="publishedArticlesTable">
+        <thead><tr><th style="width:36px;"><input type="checkbox" id="artSelectAll" title="全选当前显示文章"></th><th>ID</th><th>来源</th><th>标题</th><th>围观/点击量</th><th>日期</th><th>操作</th></tr></thead>
         <tbody>
           {{range .Articles}}
-          <tr>
+          <tr data-source="{{.SourceName}}">
+            <td><input type="checkbox" class="art-row-check" value="{{.ID}}" aria-label="选中文章 #{{.ID}}"></td>
             <td>#{{.ID}}</td>
-            <td>{{.SourceName}} [{{.Badge}}]</td>
+            <td>{{.SourceName}} <span class="sec-tag">{{.Badge}}</span>{{if .AutoCrawled}} <span class="sec-tag sec-featured">采集</span>{{end}}</td>
             <td>{{.Title}}</td>
             <td>
               <form method="post" action="{{$.AdminBase}}/articles/views" class="adm-inline-form">
@@ -595,7 +614,8 @@
               </form>
             </td>
             <td>{{.FullTime}}</td>
-            <td>
+            <td class="adm-ops">
+              <a href="{{$.AdminBase}}/content?edit_art={{.ID}}#articleEditorPanel" class="adm-btn-xs">编辑</a>
               <form method="post" action="{{$.AdminBase}}/articles/delete" class="adm-inline-form">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="id" value="{{.ID}}">
@@ -1726,6 +1746,98 @@
         if (pos) pos.textContent = "#" + (idx + 1);
       });
     });
+
+    // 已发布文章多选批量删除 + 来源快捷筛选
+    var artTable = document.getElementById("publishedArticlesTable");
+    if (artTable) {
+      var selectAll = document.getElementById("artSelectAll");
+      var srcFilter = document.getElementById("artSourceFilter");
+      var countEl = document.getElementById("artSelectedCount");
+      var batchForm = document.getElementById("batchDeleteArticlesForm");
+      var batchIds = document.getElementById("batchDeleteArticleIds");
+      var batchBtn = document.getElementById("batchDeleteArticlesBtn");
+      var rows = Array.from(artTable.querySelectorAll("tbody tr"));
+
+      if (srcFilter) {
+        var seenSrc = {};
+        rows.forEach(function (tr) {
+          var s = (tr.getAttribute("data-source") || "").trim();
+          if (s && !seenSrc[s]) {
+            seenSrc[s] = true;
+            var opt = document.createElement("option");
+            opt.value = s;
+            opt.textContent = "仅看来源：" + s;
+            srcFilter.appendChild(opt);
+          }
+        });
+      }
+
+      function syncArtSelection() {
+        var checked = [];
+        var visibleTotal = 0;
+        var visibleChecked = 0;
+        rows.forEach(function (tr) {
+          var cb = tr.querySelector(".art-row-check");
+          if (!cb) return;
+          var visible = tr.style.display !== "none";
+          if (!visible && cb.checked) cb.checked = false;
+          if (visible) {
+            visibleTotal++;
+            if (cb.checked) {
+              visibleChecked++;
+              checked.push(cb.value);
+            }
+          }
+        });
+        if (countEl) countEl.textContent = "已选 " + checked.length + " 篇";
+        if (batchIds) batchIds.value = checked.join(",");
+        if (batchBtn) batchBtn.disabled = checked.length === 0;
+        if (selectAll) {
+          selectAll.checked = visibleTotal > 0 && visibleChecked === visibleTotal;
+          selectAll.indeterminate = visibleChecked > 0 && visibleChecked < visibleTotal;
+        }
+      }
+
+      if (selectAll) {
+        selectAll.addEventListener("change", function () {
+          var target = selectAll.checked;
+          rows.forEach(function (tr) {
+            if (tr.style.display === "none") return;
+            var cb = tr.querySelector(".art-row-check");
+            if (cb) cb.checked = target;
+          });
+          syncArtSelection();
+        });
+      }
+      if (srcFilter) {
+        srcFilter.addEventListener("change", function () {
+          var v = srcFilter.value;
+          rows.forEach(function (tr) {
+            var match = !v || (tr.getAttribute("data-source") || "") === v;
+            tr.style.display = match ? "" : "none";
+          });
+          syncArtSelection();
+        });
+      }
+      artTable.addEventListener("change", function (e) {
+        if (e.target && e.target.classList.contains("art-row-check")) {
+          syncArtSelection();
+        }
+      });
+      if (batchForm) {
+        batchForm.addEventListener("submit", function (e) {
+          syncArtSelection();
+          if (!batchIds || !batchIds.value) {
+            e.preventDefault();
+            return;
+          }
+          var cnt = batchIds.value.split(",").filter(Boolean).length;
+          if (!confirm("确定批量删除选中的 " + cnt + " 篇文章吗？删除后不可恢复。")) {
+            e.preventDefault();
+          }
+        });
+      }
+    }
   })();
   </script>
 </body>
