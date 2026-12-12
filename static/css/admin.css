@@ -127,6 +127,27 @@ a {
   color: var(--adm-brand);
 }
 
+.adm-captcha-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.adm-captcha-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.adm-captcha-img {
+  width: 116px;
+  height: 38px;
+  border-radius: 6px;
+  border: 1px solid var(--adm-border);
+  cursor: pointer;
+  flex-shrink: 0;
+  background: #f3fbf9;
+}
+
 /* 后台框架 */
 .admin-body {
   display: flex;
@@ -722,6 +743,40 @@ tr.is-dragging {
 
 tr.is-drag-over td {
   border-top: 2px solid var(--adm-brand);
+}
+
+.adm-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: #f8fafc;
+  border: 1px solid var(--adm-border);
+  border-radius: 6px;
+}
+
+.adm-batch-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.adm-check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #475569;
+  cursor: pointer;
+}
+
+.adm-check-inline input {
+  width: auto;
+  height: auto;
+  margin: 0;
 }
 
 @media screen and (max-width: 1100px) {

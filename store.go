@@ -19,11 +19,12 @@ import (
 )
 
 const (
-	currentSchemaVersion = 2
-	seedPackQQDHTX       = "qqdhtx-20261212"
-	defaultContactInfo   = "52fenxiangba@gamil.com"
-	defaultSiteHost      = "daohang.52fxb.com"
-	defaultSiteBaseURL   = "https://daohang.52fxb.com"
+	currentSchemaVersion    = 2
+	seedPackQQDHTX          = "qqdhtx-20261212"
+	seedPackActivityChannel = "activity-channel-20261212"
+	defaultContactInfo      = "52fenxiangba@gamil.com"
+	defaultSiteHost         = "daohang.52fxb.com"
+	defaultSiteBaseURL      = "https://daohang.52fxb.com"
 )
 
 // Category 表示导航站点的一级分类。
@@ -59,6 +60,24 @@ type Site struct {
 	Trend         []int  `json:"trend"`
 	TrendDate     string `json:"trend_date,omitempty"`
 	SortOrder     int    `json:"sort_order,omitempty"` // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
+	LinkStatus    string `json:"link_status,omitempty"` // ""=未检测 | "ok" | "dead"
+	HTTPStatus    int    `json:"http_status,omitempty"`
+	LastCheckedAt string `json:"last_checked_at,omitempty"`
+	LinkError     string `json:"link_error,omitempty"`
+	MetaFetched   bool   `json:"meta_fetched,omitempty"`
+}
+
+// SiteMonitorUpdate 表示单个站点的存活检测与 SEO 元信息抓取回写结果。
+type SiteMonitorUpdate struct {
+	SiteID          int
+	LinkStatus      string
+	HTTPStatus      int
+	LastCheckedAt   string
+	LinkError       string
+	UpdateMeta      bool
+	MarkMetaFetched bool
+	SubTitle        string
+	Desc            string
 }
 
 // SoftwareItem 表示首页「实用软件」展示项（支持站内软件与第三方软件目录）。
@@ -293,6 +312,9 @@ type SiteSettings struct {
 	HomeBanners        []HomeBanner     `json:"home_banners,omitempty"`
 	SitemapIntervalMin int              `json:"sitemap_interval_min,omitempty"`
 	SitemapBaseURL     string           `json:"sitemap_base_url,omitempty"`
+	MonitorEnabled     bool             `json:"monitor_enabled,omitempty"`
+	MonitorIntervalMin int              `json:"monitor_interval_min,omitempty"`
+	MonitorAutoMeta    bool             `json:"monitor_auto_meta,omitempty"`
 	AdminUser          string           `json:"admin_user"`
 	AdminSalt          string           `json:"admin_salt"`
 	AdminPassSHA       string           `json:"admin_pass_sha"`
@@ -326,6 +348,9 @@ type DashboardStats struct {
 	ActiveCrawlSources int
 	FailedCrawlSources int
 	AutoArticleCount   int
+	DeadSiteCount      int
+	CheckedSiteCount   int
+	MetaFetchedCount   int
 	TodayClicks        int
 	TotalClicks        string
 }
@@ -452,6 +477,11 @@ func (s *Store) migrateDefaultsLocked() bool {
 	}
 	if s.data.Settings.SitemapIntervalMin <= 0 {
 		s.data.Settings.SitemapIntervalMin = seed.Settings.SitemapIntervalMin
+		changed = true
+	}
+	if s.data.Settings.MonitorIntervalMin <= 0 {
+		s.data.Settings.MonitorIntervalMin = 360
+		s.data.Settings.MonitorAutoMeta = true
 		changed = true
 	}
 
@@ -594,6 +624,31 @@ func (s *Store) migrateDefaultsLocked() bool {
 	if !hasSeedPack(s.data.AppliedSeedPacks, seedPackQQDHTX) {
 		mergeSeedFile("seed_qqdhtx.json", &s.data.Categories, &s.data.Sites)
 		s.data.AppliedSeedPacks = append(s.data.AppliedSeedPacks, seedPackQQDHTX)
+		changed = true
+	}
+	// 一次性无损迁入「活动资讯网」至后台目录管理，删除后重启绝不复活
+	if !hasSeedPack(s.data.AppliedSeedPacks, seedPackActivityChannel) {
+		hasAct := false
+		maxChID := 0
+		for _, ch := range s.data.ResourceChannels {
+			if ch.ID > maxChID {
+				maxChID = ch.ID
+			}
+			if ch.Name == "活动资讯网" {
+				hasAct = true
+			}
+		}
+		if !hasAct {
+			actCh := ResourceChannel{
+				ID:    maxChID + 1,
+				Name:  "活动资讯网",
+				Mode:  "local",
+				Scope: "article",
+				Badge: "新鲜趣事",
+			}
+			s.data.ResourceChannels = append([]ResourceChannel{actCh}, s.data.ResourceChannels...)
+		}
+		s.data.AppliedSeedPacks = append(s.data.AppliedSeedPacks, seedPackActivityChannel)
 		changed = true
 	}
 
@@ -1005,6 +1060,18 @@ func (s *Store) DashboardStats() DashboardStats {
 			autoArticles++
 		}
 	}
+	deadSites, checkedSites, metaFetched := 0, 0, 0
+	for _, site := range s.data.Sites {
+		if site.LinkStatus == "dead" {
+			deadSites++
+		}
+		if site.LinkStatus != "" {
+			checkedSites++
+		}
+		if site.MetaFetched {
+			metaFetched++
+		}
+	}
 	return DashboardStats{
 		SiteCount:          len(s.data.Sites),
 		CategoryCount:      len(s.data.Categories),
@@ -1018,6 +1085,9 @@ func (s *Store) DashboardStats() DashboardStats {
 		ActiveCrawlSources: activeCrawl,
 		FailedCrawlSources: failedCrawl,
 		AutoArticleCount:   autoArticles,
+		DeadSiteCount:      deadSites,
+		CheckedSiteCount:   checkedSites,
+		MetaFetchedCount:   metaFetched,
 		TodayClicks:        heat.TodayClicks,
 		TotalClicks:        heat.TotalClicks,
 	}
@@ -1320,6 +1390,16 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 				if site.QQ == "" {
 					site.QQ = old.QQ
 				}
+				if strings.TrimSpace(site.URL) == strings.TrimSpace(old.URL) {
+					site.LinkStatus = old.LinkStatus
+					site.HTTPStatus = old.HTTPStatus
+					site.LastCheckedAt = old.LastCheckedAt
+					site.LinkError = old.LinkError
+					site.MetaFetched = old.MetaFetched
+					if site.SubTitle != old.SubTitle || site.Desc != old.Desc {
+						site.MetaFetched = true
+					}
+				}
 				s.data.Sites[i] = site
 				return site, s.saveLocked()
 			}
@@ -1366,6 +1446,171 @@ func (s *Store) DeleteSite(id int) error {
 		}
 	}
 	return errors.New("站点不存在")
+}
+
+func (s *Store) DeleteSitesBatch(ids []int) (int, error) {
+	if len(ids) == 0 {
+		return 0, errors.New("请先勾选要删除的站点")
+	}
+	delSet := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			delSet[id] = true
+		}
+	}
+	if len(delSet) == 0 {
+		return 0, errors.New("未选中有效站点")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := make([]Site, 0, len(s.data.Sites))
+	deleted := 0
+	for _, item := range s.data.Sites {
+		if delSet[item.ID] {
+			deleted++
+			continue
+		}
+		kept = append(kept, item)
+	}
+	if deleted == 0 {
+		return 0, errors.New("选中的站点不存在")
+	}
+	s.data.Sites = kept
+	return deleted, s.saveLocked()
+}
+
+func (s *Store) MoveSitesCategoryBatch(ids []int, targetCatID int) (int, error) {
+	if len(ids) == 0 {
+		return 0, errors.New("请先勾选要移动的站点")
+	}
+	if targetCatID <= 0 {
+		return 0, errors.New("请选择有效的目标分类")
+	}
+	idSet := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			idSet[id] = true
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	catOK := false
+	for _, c := range s.data.Categories {
+		if c.ID == targetCatID {
+			catOK = true
+			break
+		}
+	}
+	if !catOK {
+		return 0, errors.New("目标分类不存在")
+	}
+	moved := 0
+	for i := range s.data.Sites {
+		if idSet[s.data.Sites[i].ID] {
+			s.data.Sites[i].CategoryID = targetCatID
+			moved++
+		}
+	}
+	if moved == 0 {
+		return 0, errors.New("未匹配到任何有效站点")
+	}
+	return moved, s.saveLocked()
+}
+
+func (s *Store) UpdateSitesBatch(ids []int, section, highlight, showIconMode string, resetSort bool) (int, error) {
+	if len(ids) == 0 {
+		return 0, errors.New("请先勾选要修改的站点")
+	}
+	idSet := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			idSet[id] = true
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	updated := 0
+	for i := range s.data.Sites {
+		if !idSet[s.data.Sites[i].ID] {
+			continue
+		}
+		if section == "top" || section == "featured" || section == "quick" || section == "normal" {
+			s.data.Sites[i].Section = section
+		}
+		switch highlight {
+		case "none":
+			s.data.Sites[i].Highlight = ""
+		case "red", "pink":
+			s.data.Sites[i].Highlight = highlight
+		}
+		switch showIconMode {
+		case "1":
+			s.data.Sites[i].ShowIconInCat = true
+		case "0":
+			s.data.Sites[i].ShowIconInCat = false
+		}
+		if resetSort {
+			s.data.Sites[i].SortOrder = 0
+		}
+		updated++
+	}
+	if updated == 0 {
+		return 0, errors.New("未匹配到任何有效站点")
+	}
+	return updated, s.saveLocked()
+}
+
+func (s *Store) UpdateMonitorSettings(enabled bool, intervalMin int, autoMeta bool) error {
+	if intervalMin < 15 {
+		intervalMin = 15
+	}
+	if intervalMin > 10080 {
+		intervalMin = 10080
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Settings.MonitorEnabled = enabled
+	s.data.Settings.MonitorIntervalMin = intervalMin
+	s.data.Settings.MonitorAutoMeta = autoMeta
+	return s.saveLocked()
+}
+
+func (s *Store) ApplySiteMonitorResults(updates []SiteMonitorUpdate) (int, error) {
+	if len(updates) == 0 {
+		return 0, nil
+	}
+	byID := make(map[int]SiteMonitorUpdate, len(updates))
+	for _, u := range updates {
+		byID[u.SiteID] = u
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	metaChanged := 0
+	for i := range s.data.Sites {
+		u, ok := byID[s.data.Sites[i].ID]
+		if !ok {
+			continue
+		}
+		if u.LinkStatus != "" {
+			s.data.Sites[i].LinkStatus = u.LinkStatus
+			s.data.Sites[i].HTTPStatus = u.HTTPStatus
+			s.data.Sites[i].LastCheckedAt = u.LastCheckedAt
+			s.data.Sites[i].LinkError = u.LinkError
+		}
+		if u.MarkMetaFetched {
+			s.data.Sites[i].MetaFetched = true
+		}
+		if u.UpdateMeta {
+			if t := strings.TrimSpace(u.SubTitle); t != "" {
+				s.data.Sites[i].SubTitle = t
+				metaChanged++
+			}
+			if d := strings.TrimSpace(u.Desc); d != "" {
+				s.data.Sites[i].Desc = d
+			}
+		}
+	}
+	return metaChanged, s.saveLocked()
 }
 
 func (s *Store) SetSiteSortOrder(id int, order int) error {
@@ -2574,9 +2819,8 @@ func (s *Store) DynamicArticleSources() []ArticleSourceNav {
 	defer s.mu.RUnlock()
 
 	fixed := map[string]bool{
-		"技术导航":  true,
-		"活动资讯网": true,
-		"新鲜趣事":  true,
+		"技术导航": true,
+		"新鲜趣事": true,
 	}
 
 	counts := make(map[string]int)
@@ -2616,11 +2860,12 @@ func (s *Store) DynamicArticleSources() []ArticleSourceNav {
 
 func defaultResourceChannels() []ResourceChannel {
 	return []ResourceChannel{
-		{ID: 1, Name: "爱Q生活网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.iqnew.com/", IconURL: "/favicon/3"},
-		{ID: 2, Name: "小刀娱乐网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.x6d.com/", IconURL: "/favicon/8"},
-		{ID: 3, Name: "QQ业务乐园", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqyewu.com/", IconURL: "/favicon/12"},
-		{ID: 4, Name: "QQ技术网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqjishu.com/", IconURL: "/favicon/4"},
-		{ID: 5, Name: "QQ资源网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqziyuan.com/", IconURL: "/favicon/5"},
+		{ID: 1, Name: "活动资讯网", Mode: "local", Scope: "article", Badge: "新鲜趣事"},
+		{ID: 2, Name: "爱Q生活网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.iqnew.com/", IconURL: "/favicon/3"},
+		{ID: 3, Name: "小刀娱乐网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.x6d.com/", IconURL: "/favicon/8"},
+		{ID: 4, Name: "QQ业务乐园", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqyewu.com/", IconURL: "/favicon/12"},
+		{ID: 5, Name: "QQ技术网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqjishu.com/", IconURL: "/favicon/4"},
+		{ID: 6, Name: "QQ资源网", Mode: "third_party", Scope: "article", Badge: "第三方", SourceURL: "https://www.qqziyuan.com/", IconURL: "/favicon/5"},
 	}
 }
 
@@ -3074,6 +3319,9 @@ func defaultSeedData() StoreData {
 		},
 		SitemapIntervalMin: 60,
 		SitemapBaseURL:     defaultSiteBaseURL,
+		MonitorEnabled:     false,
+		MonitorIntervalMin: 360,
+		MonitorAutoMeta:    true,
 		AdminUser:          "admin",
 		AdminSalt:          defaultSalt,
 		AdminPassSHA:       defaultHash,
@@ -3373,7 +3621,7 @@ func defaultSeedData() StoreData {
 		CrawlSources:        defaultCrawlSources(),
 		ResourceChannels:    defaultResourceChannels(),
 		ChannelsInitialized: true,
-		AppliedSeedPacks:    []string{seedPackQQDHTX},
+		AppliedSeedPacks:    []string{seedPackQQDHTX, seedPackActivityChannel},
 		BaseToday:           34,
 		BaseMonth:    2350,
 		BaseTotal:    0,

@@ -174,7 +174,7 @@ func TestSendSubmissionValidationAndCaptcha(t *testing.T) {
 	recProto := httptest.NewRecorder()
 	handler.ServeHTTP(recProto, reqProto)
 	bodyProto := recProto.Body.String()
-	if !strings.Contains(bodyProto, "合法网站域名地址") || len(store.Submissions()) != 0 {
+	if (!strings.Contains(bodyProto, "合法的 http:// 或 https://") && !strings.Contains(bodyProto, "禁止提交代码")) || len(store.Submissions()) != 0 {
 		t.Fatalf("非法 URL 协议应被拒绝")
 	}
 	if strings.Contains(bodyProto, "<script>alert(1)</script>") {
@@ -202,7 +202,7 @@ func TestSendSubmissionValidationAndCaptcha(t *testing.T) {
 }
 
 func TestAdminAuthAndCRUD(t *testing.T) {
-	_, store, handler := newTestApp(t)
+	app, store, handler := newTestApp(t)
 
 	// 1. 未登录重定向
 	reqUnauth := httptest.NewRequest(http.MethodGet, "/admin", nil)
@@ -212,12 +212,27 @@ func TestAdminAuthAndCRUD(t *testing.T) {
 		t.Fatalf("未登录访问 /admin 期望 302 -> /admin/login，实际 %d -> %s", recUnauth.Code, recUnauth.Header().Get("Location"))
 	}
 
-	// 2. 错误密码拒绝
+	// 2. 缺验证码与错误密码拒绝
+	reqNoCap := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
+		"username": {"admin"},
+		"password": {"admin123"},
+	}.Encode()))
+	reqNoCap.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recNoCap := httptest.NewRecorder()
+	handler.ServeHTTP(recNoCap, reqNoCap)
+	if !strings.Contains(recNoCap.Body.String(), "验证码错误") {
+		t.Fatalf("缺少验证码应拒绝登录")
+	}
+
+	tokBad, _, _ := app.captcha.Generate()
+	ansBad := app.captcha.entries[tokBad].Answer
 	reqBadLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
 		"username": {"admin"},
 		"password": {"wrongpass"},
+		"captcha":  {ansBad},
 	}.Encode()))
 	reqBadLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqBadLogin.AddCookie(&http.Cookie{Name: "dhz_captcha", Value: tokBad})
 	recBadLogin := httptest.NewRecorder()
 	handler.ServeHTTP(recBadLogin, reqBadLogin)
 	if !strings.Contains(recBadLogin.Body.String(), "账号或密码错误") {
@@ -225,21 +240,7 @@ func TestAdminAuthAndCRUD(t *testing.T) {
 	}
 
 	// 3. 正确登录获取 Cookie
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	if recLogin.Code != http.StatusSeeOther {
-		t.Fatalf("登录应返回 303，实际 %d", recLogin.Code)
-	}
-	cookies := recLogin.Result().Cookies()
-	if len(cookies) == 0 {
-		t.Fatal("登录未签发 Session Cookie")
-	}
-	adminCookie := cookies[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	// 4. 访问后台页面并提取 CSRF Token
 	reqDash := httptest.NewRequest(http.MethodGet, "/admin", nil)
@@ -393,14 +394,7 @@ func TestFaviconFetchAndSecurity(t *testing.T) {
 	}
 
 	// 登录后台调用 /admin/api/fetch-favicon
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqDash := httptest.NewRequest(http.MethodGet, "/admin/sites", nil)
 	reqDash.AddCookie(adminCookie)
@@ -597,14 +591,7 @@ func TestCrawlerAdaptersPreviewAndAdminFlow(t *testing.T) {
 	}
 
 	// 3. 登录后台 -> Dry-run 预览（不落库）-> 保存信源 -> 立即抓取 -> 重复抓取去重 -> 前台直跳原文验证
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqCrawlerPage := httptest.NewRequest(http.MethodGet, "/admin/crawler", nil)
 	reqCrawlerPage.AddCookie(adminCookie)
@@ -751,14 +738,7 @@ func TestFooterLocalTechChannelMirrorAndR2API(t *testing.T) {
 	app.media.client = &http.Client{Transport: rt}
 
 	// 1. 登录后台
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqSet := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
 	reqSet.AddCookie(adminCookie)
@@ -937,7 +917,7 @@ func TestHomeLinksPrioritizeHighWeightSites(t *testing.T) {
 }
 
 func TestDaohangtxToolsAndAdminCRUD(t *testing.T) {
-	_, store, handler := newTestApp(t)
+	app, store, handler := newTestApp(t)
 
 	// 1. 首页「免费工具」直达外链 + 图标，/html/tools.html 包含全部 27 个外链卡片与静态图标 200
 	reqHome := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -972,14 +952,7 @@ func TestDaohangtxToolsAndAdminCRUD(t *testing.T) {
 	}
 
 	// 2. 登录后台校验工具增改删与非法协议拦截
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqLinks := httptest.NewRequest(http.MethodGet, "/admin/links", nil)
 	reqLinks.AddCookie(adminCookie)
@@ -1035,15 +1008,8 @@ func TestVersionAndAdminDisplay(t *testing.T) {
 	if !strings.HasPrefix(v, "v") {
 		t.Fatalf("currentVersion 格式异常: %q", v)
 	}
-	_, _, handler := newTestApp(t)
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	app, _, handler := newTestApp(t)
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqDash := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	reqDash.AddCookie(adminCookie)
@@ -1107,7 +1073,7 @@ func TestMirrorImageAntiHotlink567AndR2Error(t *testing.T) {
 }
 
 func TestCustomAdminPathHotSwitchAndHideOld(t *testing.T) {
-	_, store, handler := newTestApp(t)
+	app, store, handler := newTestApp(t)
 
 	// 1. 校验非法目录名与系统保留路径
 	for _, bad := range []string{"", "/", "/static", "/html", "/a/b", "/中文目录", "/x"} {
@@ -1117,17 +1083,7 @@ func TestCustomAdminPathHotSwitchAndHideOld(t *testing.T) {
 	}
 
 	// 2. 登录默认 /admin 后台
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	if recLogin.Code != http.StatusSeeOther {
-		t.Fatalf("默认后台登录失败: %d", recLogin.Code)
-	}
-	adminCookie := recLogin.Result().Cookies()[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqSet := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
 	reqSet.AddCookie(adminCookie)
@@ -1202,17 +1158,10 @@ func TestCustomAdminPathHotSwitchAndHideOld(t *testing.T) {
 }
 
 func TestPagesRichTextInitialClicks15DayTrendSitemapAndPromo(t *testing.T) {
-	_, store, handler := newTestApp(t)
+	app, store, handler := newTestApp(t)
 
 	// 1. 登录后台
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqPages := httptest.NewRequest(http.MethodGet, "/admin/pages", nil)
 	reqPages.AddCookie(adminCookie)
@@ -1364,7 +1313,7 @@ func TestPagesRichTextInitialClicks15DayTrendSitemapAndPromo(t *testing.T) {
 }
 
 func TestHomeUpdateInternalLinksAndManualClickSorting(t *testing.T) {
-	_, store, handler := newTestApp(t)
+	app, store, handler := newTestApp(t)
 
 	// 1. 首页「资源更新」与「新鲜趣事」即使含 ExternalURL，也统一输出站内详情链接
 	nowFull := time.Now().Format("2006-01-02 15:04:05")
@@ -1433,14 +1382,7 @@ func TestHomeUpdateInternalLinksAndManualClickSorting(t *testing.T) {
 	}
 
 	// 3. 登录后台验证站点手动设位、置顶/上下移、拖拽 API 重排、清空恢复热度
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqSitesPage := httptest.NewRequest(http.MethodGet, "/admin/sites", nil)
 	reqSitesPage.AddCookie(adminCookie)
@@ -1565,14 +1507,7 @@ func TestChannelsEditDeleteCrawlerFaviconAndNonDestructiveUpgrade(t *testing.T) 
 		t.Fatalf("默认单页或收录条件未更新联系方式/域名")
 	}
 
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqContent := httptest.NewRequest(http.MethodGet, "/admin/content", nil)
 	reqContent.AddCookie(adminCookie)
@@ -1830,15 +1765,8 @@ func TestQQDHTXImportAndArticleEditBatchDelete(t *testing.T) {
 	}
 
 	// 3. 登录后台验证「编辑第三方与站内已发布文章」和「批量删除已发布文章」
-	_, store, handler := newTestApp(t)
-	reqLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
-		"username": {"admin"},
-		"password": {"admin123"},
-	}.Encode()))
-	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	recLogin := httptest.NewRecorder()
-	handler.ServeHTTP(recLogin, reqLogin)
-	adminCookie := recLogin.Result().Cookies()[0]
+	app, store, handler := newTestApp(t)
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
 
 	reqContent := httptest.NewRequest(http.MethodGet, "/admin/content", nil)
 	reqContent.AddCookie(adminCookie)
@@ -1910,5 +1838,237 @@ func TestQQDHTXImportAndArticleEditBatchDelete(t *testing.T) {
 	}
 	if _, ok := store.ArticleByID(0, thirdArt.ID); !ok {
 		t.Fatalf("批量删除误删了未选中的 thirdArt")
+	}
+}
+
+func loginAdminHelper(t *testing.T, app *App, handler http.Handler, loginPath, user, pass string) *http.Cookie {
+	t.Helper()
+	tok, _, err := app.captcha.Generate()
+	if err != nil {
+		t.Fatalf("生成登录验证码失败: %v", err)
+	}
+	ans := app.captcha.entries[tok].Answer
+	reqLogin := httptest.NewRequest(http.MethodPost, loginPath, strings.NewReader(url.Values{
+		"username": {user},
+		"password": {pass},
+		"captcha":  {ans},
+	}.Encode()))
+	reqLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqLogin.AddCookie(&http.Cookie{Name: "dhz_captcha", Value: tok})
+	recLogin := httptest.NewRecorder()
+	handler.ServeHTTP(recLogin, reqLogin)
+	if recLogin.Code != http.StatusSeeOther || len(recLogin.Result().Cookies()) == 0 {
+		t.Fatalf("后台登录失败 %s: code=%d cookies=%d", loginPath, recLogin.Code, len(recLogin.Result().Cookies()))
+	}
+	return recLogin.Result().Cookies()[0]
+}
+
+func TestSecurityCaptchaActivitySitesBatchAndMonitor(t *testing.T) {
+	app, store, handler := newTestApp(t)
+	app.monitor.allowPrivateIP = true
+
+	// 1. 申请收录与意见反馈严格拦截代码/脚本，仅允许纯文字与合法 http/https 链接
+	for _, payload := range []string{
+		`<script>alert(1)</script>`,
+		`<img src=x onerror=alert(1)>`,
+		`javascript:alert(1)`,
+		`<?php system('id'); ?>`,
+		`{{.Settings.AdminPassSHA}}`,
+	} {
+		tok1, _, _ := app.captcha.Generate()
+		ans1 := app.captcha.entries[tok1].Answer
+		reqSend := httptest.NewRequest(http.MethodPost, "/send.html", strings.NewReader(url.Values{
+			"name":    {"合法站点"},
+			"link":    {"https://safe.example.test/"},
+			"remake":  {payload},
+			"captcha": {ans1},
+		}.Encode()))
+		reqSend.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		reqSend.AddCookie(&http.Cookie{Name: "dhz_captcha", Value: tok1})
+		recSend := httptest.NewRecorder()
+		handler.ServeHTTP(recSend, reqSend)
+		if !strings.Contains(recSend.Body.String(), "禁止") {
+			t.Fatalf("申请收录未拦截恶意载荷 %q", payload)
+		}
+
+		tok2, _, _ := app.captcha.Generate()
+		ans2 := app.captcha.entries[tok2].Answer
+		reqIdea := httptest.NewRequest(http.MethodPost, "/idea.html", strings.NewReader(url.Values{
+			"contact": {"user@test.com"},
+			"content": {payload},
+			"captcha": {ans2},
+		}.Encode()))
+		reqIdea.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		reqIdea.AddCookie(&http.Cookie{Name: "dhz_captcha", Value: tok2})
+		recIdea := httptest.NewRecorder()
+		handler.ServeHTTP(recIdea, reqIdea)
+		if !strings.Contains(recIdea.Body.String(), "禁止") {
+			t.Fatalf("意见反馈未拦截恶意载荷 %q", payload)
+		}
+	}
+	if len(store.Submissions()) != 0 || len(store.Feedbacks()) != 0 {
+		t.Fatalf("恶意载荷不应落库: subs=%d fbs=%d", len(store.Submissions()), len(store.Feedbacks()))
+	}
+
+	// 正常纯文字 + URL 提交应通过
+	tokOK, _, _ := app.captcha.Generate()
+	ansOK := app.captcha.entries[tokOK].Answer
+	reqSendOK := httptest.NewRequest(http.MethodPost, "/send.html", strings.NewReader(url.Values{
+		"name":    {"纯净技术博客"},
+		"link":    {"https://clean-blog.example.test/"},
+		"remake":  {"欢迎收录，详见 https://clean-blog.example.test/about"},
+		"captcha": {ansOK},
+	}.Encode()))
+	reqSendOK.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqSendOK.AddCookie(&http.Cookie{Name: "dhz_captcha", Value: tokOK})
+	recSendOK := httptest.NewRecorder()
+	handler.ServeHTTP(recSendOK, reqSendOK)
+	if !strings.Contains(recSendOK.Body.String(), "收录申请已提交成功") {
+		t.Fatalf("合法纯文字与链接提交失败")
+	}
+
+	// 2. 登录后台验证「活动资讯网」可在后台目录管理且删除后前台左栏消失
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	reqContent := httptest.NewRequest(http.MethodGet, "/admin/content", nil)
+	reqContent.AddCookie(adminCookie)
+	recContent := httptest.NewRecorder()
+	handler.ServeHTTP(recContent, reqContent)
+	if !strings.Contains(recContent.Body.String(), "活动资讯网") {
+		t.Fatalf("后台目录管理未列出「活动资讯网」")
+	}
+	csrf := regexp.MustCompile(`name="csrf_token"\s+value="([^"]+)"`).FindStringSubmatch(recContent.Body.String())[1]
+
+	var actID int
+	for _, ch := range store.ResourceChannels() {
+		if ch.Name == "活动资讯网" {
+			actID = ch.ID
+			break
+		}
+	}
+	if actID == 0 {
+		t.Fatalf("store.ResourceChannels() 缺少「活动资讯网」")
+	}
+	reqDelAct := httptest.NewRequest(http.MethodPost, "/admin/channels/delete", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"id":         {fmt.Sprintf("%d", actID)},
+	}.Encode()))
+	reqDelAct.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqDelAct.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqDelAct)
+	recUpd := httptest.NewRecorder()
+	handler.ServeHTTP(recUpd, httptest.NewRequest(http.MethodGet, "/html/update.html", nil))
+	if strings.Contains(recUpd.Body.String(), "src=活动资讯网") {
+		t.Fatalf("删除「活动资讯网」后前台左栏仍显示")
+	}
+
+	// 3. 站点批量移动分类、批量修改属性、批量删除
+	s1, _ := store.SaveSite(Site{CategoryID: 1, Name: "批量测1", URL: "https://b1.example.test/", Desc: "d1"})
+	s2, _ := store.SaveSite(Site{CategoryID: 1, Name: "批量测2", URL: "https://b2.example.test/", Desc: "d2"})
+	sKeep, _ := store.SaveSite(Site{CategoryID: 1, Name: "批量保留", URL: "https://bkeep.example.test/", Desc: "dk"})
+
+	reqMove := httptest.NewRequest(http.MethodPost, "/admin/sites/batch", strings.NewReader(url.Values{
+		"csrf_token":         {csrf},
+		"action":             {"move"},
+		"ids":                {fmt.Sprintf("%d,%d", s1.ID, s2.ID)},
+		"target_category_id": {"2"},
+	}.Encode()))
+	reqMove.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqMove.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqMove)
+	if got1, _ := store.SiteByID(s1.ID); got1.CategoryID != 2 {
+		t.Fatalf("批量移动分类未生效: got=%d", got1.CategoryID)
+	}
+
+	reqUpdAttr := httptest.NewRequest(http.MethodPost, "/admin/sites/batch", strings.NewReader(url.Values{
+		"csrf_token":      {csrf},
+		"action":          {"update"},
+		"ids":             {fmt.Sprintf("%d,%d", s1.ID, s2.ID)},
+		"batch_highlight": {"red"},
+		"batch_show_icon": {"1"},
+	}.Encode()))
+	reqUpdAttr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqUpdAttr.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqUpdAttr)
+	if got2, _ := store.SiteByID(s2.ID); got2.Highlight != "red" || !got2.ShowIconInCat {
+		t.Fatalf("批量修改属性未生效: %+v", got2)
+	}
+
+	reqDelBatch := httptest.NewRequest(http.MethodPost, "/admin/sites/batch", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"action":     {"delete"},
+		"ids":        {fmt.Sprintf("%d,%d", s1.ID, s2.ID)},
+	}.Encode()))
+	reqDelBatch.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqDelBatch.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqDelBatch)
+	if _, ok := store.SiteByID(s1.ID); ok {
+		t.Fatalf("批量删除未删除 s1")
+	}
+	if _, ok := store.SiteByID(sKeep.ID); !ok {
+		t.Fatalf("批量删除误删 sKeep")
+	}
+
+	// 4. 链接存活检测 + 单次 SEO 副标题/简介抓取（无则保留默认，仅抓一次；手动强制重抓可更新）
+	metaTitle := "目标站真实SEO副标题"
+	mockMux := http.NewServeMux()
+	mockMux.HandleFunc("/ok-meta", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>%s</title><meta name="description" content="目标站真实SEO简介说明"></head><body>ok</body></html>`, metaTitle)
+	})
+	mockMux.HandleFunc("/ok-empty", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<html><body>no title or meta</body></html>`))
+	})
+	mockMux.HandleFunc("/dead-404", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	app.monitor.client = &http.Client{
+		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			mockMux.ServeHTTP(rec, req)
+			return rec.Result(), nil
+		}),
+	}
+
+	mOK, _ := store.SaveSite(Site{CategoryID: 1, Name: "有SEO站", URL: "http://127.0.0.1:9888/ok-meta", SubTitle: "默认副标题", Desc: "默认简介"})
+	mEmpty, _ := store.SaveSite(Site{CategoryID: 1, Name: "无SEO站", URL: "http://127.0.0.1:9888/ok-empty", SubTitle: "保留默认副标题", Desc: "保留默认简介"})
+	mDead, _ := store.SaveSite(Site{CategoryID: 1, Name: "死链站", URL: "http://127.0.0.1:9888/dead-404", Desc: "死链测试"})
+
+	// 首次单次检测：mOK 更新 SEO 且标记 MetaFetched；mEmpty 保留默认且标记 MetaFetched；mDead 标为 dead
+	_, _ = app.monitor.CheckOneNow(context.Background(), mOK.ID, false)
+	_, _ = app.monitor.CheckOneNow(context.Background(), mEmpty.ID, false)
+	_, _ = app.monitor.CheckOneNow(context.Background(), mDead.ID, false)
+
+	gotOK, _ := store.SiteByID(mOK.ID)
+	if gotOK.LinkStatus != "ok" || gotOK.SubTitle != "目标站真实SEO副标题" || gotOK.Desc != "目标站真实SEO简介说明" || !gotOK.MetaFetched {
+		t.Fatalf("有SEO站首次抓取异常: %+v", gotOK)
+	}
+	gotEmpty, _ := store.SiteByID(mEmpty.ID)
+	if gotEmpty.LinkStatus != "ok" || gotEmpty.SubTitle != "保留默认副标题" || gotEmpty.Desc != "保留默认简介" || !gotEmpty.MetaFetched {
+		t.Fatalf("无SEO站未保留默认文案或未标记 MetaFetched: %+v", gotEmpty)
+	}
+	gotDead, _ := store.SiteByID(mDead.ID)
+	if gotDead.LinkStatus != "dead" || gotDead.HTTPStatus != 404 {
+		t.Fatalf("死链站状态未标记为 dead/404: %+v", gotDead)
+	}
+
+	// 修改源站标题后，非强制补抓（meta_missing）不应重复覆盖已抓取过的 mOK
+	metaTitle = "更新后的新SEO标题"
+	if _, err := app.monitor.StartBatchTask("meta_missing", 0, []int{mOK.ID}); err == nil {
+		t.Fatalf("已抓取过的站点不应再被 meta_missing 重复抓取")
+	}
+	// 手动强制重新抓取更新（check-one force_meta=1）必须更新到最新 SEO 标题
+	reqForce := httptest.NewRequest(http.MethodPost, "/admin/sites/check-one", strings.NewReader(url.Values{
+		"csrf_token": {csrf},
+		"id":         {fmt.Sprintf("%d", mOK.ID)},
+		"force_meta": {"1"},
+	}.Encode()))
+	reqForce.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	reqForce.AddCookie(adminCookie)
+	handler.ServeHTTP(httptest.NewRecorder(), reqForce)
+
+	gotForce, _ := store.SiteByID(mOK.ID)
+	if gotForce.SubTitle != "更新后的新SEO标题" {
+		t.Fatalf("手动强制重抓未更新 SEO 副标题: got=%q", gotForce.SubTitle)
 	}
 }

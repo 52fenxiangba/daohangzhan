@@ -23,11 +23,28 @@
         <span>登录密码</span>
         <input type="password" name="password" placeholder="请输入密码（默认 admin123）" required autocomplete="current-password">
       </label>
+      <label>
+        <span>安全验证码</span>
+        <div class="adm-captcha-row">
+          <input type="text" name="captcha" maxlength="8" placeholder="输入右侧字符" required autocomplete="off">
+          <img src="/captcha" alt="验证码，点击刷新" id="adminCaptchaImg" class="adm-captcha-img" title="点击刷新验证码">
+        </div>
+      </label>
       <button type="submit" class="adm-btn adm-btn-primary adm-btn-block">登 录 后 台</button>
     </form>
     <div class="login-foot">
       <a href="/">← 返回导航站首页</a>
     </div>
   </div>
+  <script>
+  (function () {
+    var img = document.getElementById("adminCaptchaImg");
+    if (img) {
+      img.addEventListener("click", function () {
+        img.src = "/captcha?t=" + Date.now();
+      });
+    }
+  })();
+  </script>
 </body>
 </html>

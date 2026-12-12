@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"html/template"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -241,6 +243,7 @@ type App struct {
 	crawler        *CrawlerService
 	media          *MediaStorageService
 	sitemap        *SitemapService
+	monitor        *SiteMonitorService
 	templates      map[string]*template.Template
 	adminTemplates map[string]*template.Template
 }
@@ -323,6 +326,7 @@ func newApp(store *Store) (*App, error) {
 		crawler:        NewCrawlerService(store, false),
 		media:          NewMediaStorageService(mediaDir, store, false),
 		sitemap:        NewSitemapService(store, sitemapPath),
+		monitor:        NewSiteMonitorService(store, false),
 		templates:      tmpls,
 		adminTemplates: adminTmpls,
 	}, nil
@@ -922,8 +926,18 @@ func (a *App) handleSendPost(w http.ResponseWriter, r *http.Request) {
 		a.renderSendPage(w, r, data)
 		return
 	}
-	if !isSafeHTTPURL(link) {
-		data.FormError = "请输入以 http:// 或 https:// 开头的合法网站域名地址。"
+	if !isSafeHTTPURL(link) || validateSafeSubmitURL(link) != nil {
+		data.FormError = "仅支持输入合法的 http:// 或 https:// 网站链接，禁止提交代码或脚本内容。"
+		a.renderSendPage(w, r, data)
+		return
+	}
+	if err := validatePlainTextOrURL(name); err != nil {
+		data.FormError = err.Error()
+		a.renderSendPage(w, r, data)
+		return
+	}
+	if err := validatePlainTextOrURL(remark); err != nil {
+		data.FormError = err.Error()
 		a.renderSendPage(w, r, data)
 		return
 	}
@@ -988,8 +1002,18 @@ func (a *App) handleIdeaPost(w http.ResponseWriter, r *http.Request) {
 		a.renderIdeaPage(w, r, data)
 		return
 	}
+	if err := validatePlainTextOrURL(contact); err != nil {
+		data.FormError = err.Error()
+		a.renderIdeaPage(w, r, data)
+		return
+	}
 	if content == "" || len([]rune(content)) > 500 {
 		data.FormError = "请填写 1~500 字以内的意见或建议。"
+		a.renderIdeaPage(w, r, data)
+		return
+	}
+	if err := validatePlainTextOrURL(content); err != nil {
+		data.FormError = err.Error()
 		a.renderIdeaPage(w, r, data)
 		return
 	}
@@ -1120,6 +1144,37 @@ func clientIP(r *http.Request) string {
 		return host
 	}
 	return r.RemoteAddr
+}
+
+var (
+	reDangerousCodePattern = regexp.MustCompile(`(?is)<\s*/?\s*[a-z!?%]+|\b(?:javascript|vbscript)\s*:|data\s*:\s*(?:text/html|image/svg\+xml)|\bon[a-z]+\s*=|\{\{|\}\}|\$\{|\beval\s*\(|\balert\s*\(|document\.cookie|window\.location`)
+	reUnsafeURLChars       = regexp.MustCompile(`[\s<>"'` + "`" + `(){}\\\[\];]`)
+)
+
+func validatePlainTextOrURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if strings.ContainsAny(raw, "<>") {
+		return errors.New("仅支持输入纯文字和 http/https 链接，禁止提交 HTML 标签、脚本或可执行代码内容。")
+	}
+	for _, r := range raw {
+		if r < 0x20 && r != '\r' && r != '\n' && r != '\t' {
+			return errors.New("输入内容包含非法控制字符，请仅输入纯文字或合法链接。")
+		}
+	}
+	if reDangerousCodePattern.MatchString(raw) {
+		return errors.New("仅支持输入纯文字和 http/https 链接，禁止提交脚本、模板语法或可执行代码内容。")
+	}
+	return nil
+}
+
+func validateSafeSubmitURL(raw string) error {
+	s := strings.TrimSpace(raw)
+	if len([]rune(s)) > 200 || !isSafeHTTPURL(s) || reUnsafeURLChars.MatchString(s) {
+		return errors.New("仅支持输入合法的 http:// 或 https:// 网站链接，禁止包含特殊代码字符。")
+	}
+	return nil
 }
 
 func isSafeHTTPURL(raw string) bool {
@@ -1267,6 +1322,7 @@ func main() {
 	defer crawlCancel()
 	app.crawler.Start(crawlCtx)
 	app.sitemap.Start(crawlCtx)
+	app.monitor.Start(crawlCtx)
 
 	srv := &http.Server{
 		Addr:              *addr,

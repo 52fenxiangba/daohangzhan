@@ -29,6 +29,10 @@
         <span>资源抓取监控</span>
         <em class="adm-badge adm-badge-ok">{{.Stats.ActiveCrawlSources}}/{{.Stats.CrawlSourceCount}}</em>
       </a>
+      <a href="{{$.AdminBase}}/monitor" class="adm-nav-link {{if eq .Section "monitor"}}active{{end}}">
+        <span>链接与SEO监控</span>
+        {{if gt .Stats.DeadSiteCount 0}}<em class="adm-badge">{{.Stats.DeadSiteCount}}</em>{{end}}
+      </a>
       <a href="{{$.AdminBase}}/links" class="adm-nav-link {{if eq .Section "links"}}active{{end}}">友链与工具</a>
       <a href="{{$.AdminBase}}/feedbacks" class="adm-nav-link {{if eq .Section "feedbacks"}}active{{end}}">意见反馈 ({{.Stats.FeedbackCount}})</a>
       <a href="{{$.AdminBase}}/settings" class="adm-nav-link {{if eq .Section "settings"}}active{{end}}">系统设置</a>
@@ -201,12 +205,52 @@
         </form>
       </div>
       <div class="adm-url-sub" style="margin-bottom:10px;">共匹配 <strong>{{.TotalFiltered}}</strong> 个站点 · 第 <strong>{{.Page}} / {{.TotalPages}}</strong> 页（每页 80 条）· 默认按点击热度降序；支持<strong>拖动左侧 ⋮⋮ 排序</strong>或填排序位（1最前，0恢复热度）<span id="sortSaveNotice" class="adm-sort-notice"></span></div>
+      <div class="adm-batch-bar">
+        <span id="siteSelectedCount" class="adm-url-sub">已选 0 站</span>
+        <form method="post" action="{{$.AdminBase}}/sites/batch" id="siteBatchForm" class="adm-batch-controls">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="ids" id="siteBatchIds" value="">
+          <input type="hidden" name="action" id="siteBatchAction" value="">
+          <input type="hidden" name="ret_cat" value="{{.FilterCat}}">
+          <input type="hidden" name="ret_section" value="{{.FilterSec}}">
+          <input type="hidden" name="ret_q" value="{{.Query}}">
+          <input type="hidden" name="ret_page" value="{{.Page}}">
+          <select name="target_category_id" id="siteBatchTargetCat" class="adm-select-xs">
+            <option value="0">选择目标分类...</option>
+            {{range .Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+          </select>
+          <button type="button" class="adm-btn-xs adm-site-batch-btn" data-action="move" disabled>批量移动分类</button>
+          <select name="batch_section" class="adm-select-xs">
+            <option value="">区位不改</option>
+            <option value="normal">普通分类</option>
+            <option value="top">第一推荐区</option>
+            <option value="featured">第二精选区</option>
+            <option value="quick">名录速达区</option>
+          </select>
+          <select name="batch_highlight" class="adm-select-xs">
+            <option value="">高亮不改</option>
+            <option value="none">恢复默认色</option>
+            <option value="red">醒目红</option>
+            <option value="pink">粉红</option>
+          </select>
+          <select name="batch_show_icon" class="adm-select-xs">
+            <option value="">分类图标不改</option>
+            <option value="1">显示小图标</option>
+            <option value="0">隐藏小图标</option>
+          </select>
+          <label class="adm-check-inline"><input type="checkbox" name="batch_reset_sort" value="1">清零手动位</label>
+          <button type="button" class="adm-btn-xs adm-btn-ok adm-site-batch-btn" data-action="update" disabled>批量修改属性</button>
+          <button type="button" class="adm-btn-xs adm-site-batch-btn" data-action="check_meta" disabled>批量测活抓SEO</button>
+          <button type="button" class="adm-btn-xs adm-btn-danger adm-site-batch-btn" data-action="delete" disabled>批量删除选中</button>
+        </form>
+      </div>
       <div class="adm-table-wrap">
-        <table class="adm-table">
-          <thead><tr><th>排序位置</th><th>ID</th><th>站点</th><th>分类</th><th>区位</th><th>今日/总点击</th><th>操作</th></tr></thead>
+        <table class="adm-table" id="sitesManageTable">
+          <thead><tr><th style="width:32px;"><input type="checkbox" id="siteSelectAll" title="全选当前页站点"></th><th>排序位置</th><th>ID</th><th>站点</th><th>分类</th><th>区位</th><th>今日/总点击</th><th>操作</th></tr></thead>
           <tbody id="sortableSitesBody" data-offset="{{.PageOffset}}">
             {{range .Sites}}
             <tr data-id="{{.ID}}" draggable="true">
+              <td><input type="checkbox" class="site-row-check" value="{{.ID}}" aria-label="选中站点 #{{.ID}}"></td>
               <td class="adm-sort-cell">
                 <div class="adm-sort-row">
                   <span class="adm-drag-handle" title="按住上下拖动调整位置">⋮⋮</span>
@@ -273,6 +317,8 @@
                   <img src="/favicon/{{.ID}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy">
                   <div>
                     <strong>{{.Name}}</strong>
+                    {{if eq .LinkStatus "dead"}}<span class="status-pill st-err" title="{{.LinkError}}">失效 {{if .HTTPStatus}}{{.HTTPStatus}}{{end}}</span>{{else if eq .LinkStatus "ok"}}<span class="status-pill st-ok">正常</span>{{end}}
+                    {{if .MetaFetched}}<span class="sec-tag">SEO已抓</span>{{end}}
                     <div class="adm-sub-url">{{.URL}}</div>
                   </div>
                 </div>
@@ -282,6 +328,15 @@
               <td>{{.TodayClicks}} / {{.TotalClicks}}</td>
               <td class="adm-ops">
                 <a href="{{$.AdminBase}}/sites?edit={{.ID}}" class="adm-btn-xs">编辑</a>
+                <form method="post" action="{{$.AdminBase}}/sites/check-one" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <input type="hidden" name="ret_cat" value="{{$.FilterCat}}">
+                  <input type="hidden" name="ret_section" value="{{$.FilterSec}}">
+                  <input type="hidden" name="ret_q" value="{{$.Query}}">
+                  <input type="hidden" name="ret_page" value="{{$.Page}}">
+                  <button type="submit" class="adm-btn-xs">测活/SEO</button>
+                </form>
                 <form method="post" action="{{$.AdminBase}}/sites/refresh-icon" class="adm-inline-form">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <input type="hidden" name="id" value="{{.ID}}">
@@ -1287,6 +1342,176 @@
         </div>
       </form>
     </section>
+
+    <section class="adm-panel">
+      <div class="adm-panel-head">
+        <h2>链接存活监控与 SEO 副标题/简介自动抓取</h2>
+        <a href="{{$.AdminBase}}/monitor" class="adm-btn adm-btn-ghost">进入监控详情页 →</a>
+      </div>
+      <div class="adm-url-sub" style="max-width:none;margin-bottom:12px;">
+        全站已检测：<strong>{{.Stats.CheckedSiteCount}} / {{.Stats.SiteCount}}</strong> 站 · 疑似失效：<strong style="color:#dc2626;">{{.Stats.DeadSiteCount}}</strong> 站 · 已抓取 SEO 元信息：<strong>{{.Stats.MetaFetchedCount}}</strong> 站（自动抓取默认每个站点只抓一次；目标站无有效标题/简介时保留本站默认文案）。
+      </div>
+      {{if .MonitorStatus.Running}}
+      <div class="adm-alert adm-alert-ok" id="monitorLiveBanner" data-running="1">
+        正在执行「{{.MonitorStatus.TaskName}}」：进度 {{.MonitorStatus.Done}} / {{.MonitorStatus.Total}}（正常 {{.MonitorStatus.OKCount}} · 失效 {{.MonitorStatus.DeadCount}} · 更新 SEO {{.MonitorStatus.MetaUpdated}}）
+      </div>
+      {{else if .MonitorStatus.LastSummary}}
+      <div class="adm-url-sub" style="max-width:none;margin-bottom:12px;">最近任务：<strong>{{.MonitorStatus.LastSummary}}</strong>（完成时间：{{.MonitorStatus.FinishedAt}}）</div>
+      {{end}}
+      <form method="post" action="{{$.AdminBase}}/settings/monitor" class="adm-form-grid">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label>是否开启定时链接存活监控
+          <select name="monitor_enabled">
+            <option value="0" {{if not .Settings.MonitorEnabled}}selected{{end}}>关闭（仅手动检测）</option>
+            <option value="1" {{if .Settings.MonitorEnabled}}selected{{end}}>开启定时巡检链接是否失效</option>
+          </select>
+        </label>
+        <label>自动巡检周期（分钟，最小 15 分钟）
+          <input type="number" name="monitor_interval_min" min="15" max="10080" value="{{if .Settings.MonitorIntervalMin}}{{.Settings.MonitorIntervalMin}}{{else}}360{{end}}" required>
+        </label>
+        <label>新站/巡检首次自动抓取目标站 SEO 副标题与简介
+          <select name="monitor_auto_meta">
+            <option value="1" {{if .Settings.MonitorAutoMeta}}selected{{end}}>开启（每个站仅自动抓一次，无则用默认）</option>
+            <option value="0" {{if not .Settings.MonitorAutoMeta}}selected{{end}}>关闭（仅手动触发抓取）</option>
+          </select>
+        </label>
+        <div class="adm-form-actions">
+          <button type="submit" class="adm-btn adm-btn-primary">保存监控与抓取设置</button>
+        </div>
+      </form>
+      <div class="adm-inline-actions" style="margin-top:14px;padding-top:12px;border-top:1px dashed #e2e8f0;flex-wrap:wrap;">
+        <form method="post" action="{{$.AdminBase}}/monitor/run" class="adm-inline-form">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="mode" value="check">
+          <input type="hidden" name="return_to" value="settings">
+          <button type="submit" class="adm-btn">手动检测全站链接是否失效</button>
+        </form>
+        <form method="post" action="{{$.AdminBase}}/monitor/run" class="adm-inline-form">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="mode" value="meta_missing">
+          <input type="hidden" name="return_to" value="settings">
+          <button type="submit" class="adm-btn">补抓未采集站点的 SEO 标题/简介（只抓一次）</button>
+        </form>
+        <form method="post" action="{{$.AdminBase}}/monitor/run" class="adm-inline-form">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="mode" value="meta_force">
+          <input type="hidden" name="return_to" value="settings">
+          <button type="submit" class="adm-btn adm-btn-primary">手动强制重新抓取更新全站 SEO</button>
+        </form>
+      </div>
+    </section>
+
+    {{else if eq .Section "monitor"}}
+    <section class="adm-kpi-grid">
+      <div class="adm-kpi-card"><span>全站收录数</span><strong>{{.Stats.SiteCount}}</strong></div>
+      <div class="adm-kpi-card"><span>已检测链接</span><strong>{{.Stats.CheckedSiteCount}}</strong></div>
+      <div class="adm-kpi-card"><span>疑似失效链接</span><strong class="kpi-warn">{{.Stats.DeadSiteCount}}</strong></div>
+      <div class="adm-kpi-card"><span>已抓 SEO 元信息</span><strong style="color:#059669;">{{.Stats.MetaFetchedCount}}</strong></div>
+    </section>
+
+    <section class="adm-panel">
+      <div class="adm-panel-head">
+        <h2>批量链接存活检测与 SEO 副标题/简介抓取</h2>
+        <a href="{{$.AdminBase}}/settings" class="adm-btn adm-btn-ghost">去系统设置改巡检周期</a>
+      </div>
+      {{if .MonitorStatus.Running}}
+      <div class="adm-alert adm-alert-ok" id="monitorLiveBanner" data-running="1">
+        正在执行「{{.MonitorStatus.TaskName}}」：{{.MonitorStatus.Done}} / {{.MonitorStatus.Total}}（正常 {{.MonitorStatus.OKCount}} · 失效 {{.MonitorStatus.DeadCount}} · 更新 SEO {{.MonitorStatus.MetaUpdated}}）
+      </div>
+      {{else if .MonitorStatus.LastSummary}}
+      <div class="adm-alert adm-alert-ok">{{.MonitorStatus.LastSummary}}（完成时间：{{.MonitorStatus.FinishedAt}}）</div>
+      {{end}}
+      <form method="post" action="{{$.AdminBase}}/monitor/run" class="adm-inline-actions" style="flex-wrap:wrap;">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <select name="cat" class="adm-input-sm">
+          <option value="0">全部分类站点</option>
+          {{range .Categories}}<option value="{{.ID}}" {{if eq $.FilterCat .ID}}selected{{end}}>仅分类：{{.Name}}</option>{{end}}
+        </select>
+        <button type="submit" name="mode" value="check" class="adm-btn adm-btn-primary">检测链接是否失效</button>
+        <button type="submit" name="mode" value="meta_missing" class="adm-btn">抓取未采集 SEO（只抓一次）</button>
+        <button type="submit" name="mode" value="meta_force" class="adm-btn">手动强制重新抓取更新 SEO</button>
+      </form>
+    </section>
+
+    <section class="adm-panel">
+      <div class="adm-panel-head">
+        <h2>监控明细列表 ({{.MonitorTotal}})</h2>
+        <form method="get" action="{{$.AdminBase}}/monitor" class="adm-filter-bar">
+          <select name="status">
+            <option value="">全部状态</option>
+            <option value="dead" {{if eq .MonitorFilter "dead"}}selected{{end}}>仅看疑似失效</option>
+            <option value="ok" {{if eq .MonitorFilter "ok"}}selected{{end}}>仅看正常访问</option>
+            <option value="unchecked" {{if eq .MonitorFilter "unchecked"}}selected{{end}}>尚未检测</option>
+            <option value="nometa" {{if eq .MonitorFilter "nometa"}}selected{{end}}>未抓 SEO 元信息</option>
+          </select>
+          <select name="cat">
+            <option value="0">全部分类</option>
+            {{range .Categories}}<option value="{{.ID}}" {{if eq $.FilterCat .ID}}selected{{end}}>{{.Name}}</option>{{end}}
+          </select>
+          <input type="search" name="q" value="{{.Query}}" placeholder="搜索站点或网址">
+          <button type="submit" class="adm-btn adm-btn-ghost">筛选</button>
+        </form>
+      </div>
+      <div class="adm-batch-bar">
+        <span id="monSelectedCount" class="adm-url-sub">已选 0 站</span>
+        <form method="post" action="{{$.AdminBase}}/sites/batch" id="monBatchForm" class="adm-inline-actions">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="ids" id="monBatchIds" value="">
+          <input type="hidden" name="return_to" value="monitor">
+          <button type="submit" name="action" value="check_meta" id="monBatchCheckBtn" class="adm-btn-xs" disabled>批量重测并抓SEO</button>
+          <button type="submit" name="action" value="delete" id="monBatchDelBtn" class="adm-btn-xs adm-btn-danger" disabled>批量删除失效/选中站</button>
+        </form>
+      </div>
+      <div class="adm-table-wrap">
+        <table class="adm-table" id="monitorSitesTable">
+          <thead><tr><th style="width:32px;"><input type="checkbox" id="monSelectAll" title="全选当前页"></th><th>ID</th><th>站点与副标题</th><th>状态 / HTTP</th><th>SEO 抓取</th><th>检测时间</th><th>操作</th></tr></thead>
+          <tbody>
+            {{range .MonitorSites}}
+            <tr>
+              <td><input type="checkbox" class="mon-row-check" value="{{.ID}}"></td>
+              <td>#{{.ID}}</td>
+              <td>
+                <strong>{{.Name}}</strong> <span class="adm-url-sub">{{.URL}}</span>
+                <div class="adm-url-sub" style="max-width:420px;">副标题：{{.SubTitle}}</div>
+              </td>
+              <td>
+                {{if eq .LinkStatus "ok"}}
+                <span class="status-pill st-ok">正常 ({{.HTTPStatus}})</span>
+                {{else if eq .LinkStatus "dead"}}
+                <span class="status-pill st-err">失效{{if .HTTPStatus}} ({{.HTTPStatus}}){{end}}</span>
+                {{if .LinkError}}<div class="adm-err-sub">{{.LinkError}}</div>{{end}}
+                {{else}}
+                <span class="status-pill st-mute">未检测</span>
+                {{end}}
+              </td>
+              <td>{{if .MetaFetched}}<span class="status-pill st-ok">已抓</span>{{else}}<span class="status-pill st-wait">未抓</span>{{end}}</td>
+              <td class="adm-url-sub">{{if .LastCheckedAt}}{{.LastCheckedAt}}{{else}}-{{end}}</td>
+              <td class="adm-ops">
+                <form method="post" action="{{$.AdminBase}}/sites/check-one" class="adm-inline-form">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <input type="hidden" name="id" value="{{.ID}}">
+                  <input type="hidden" name="return_to" value="monitor">
+                  <button type="submit" class="adm-btn-xs">立即测活/重抓SEO</button>
+                </form>
+                <a href="{{$.AdminBase}}/sites?edit={{.ID}}" class="adm-btn-xs">编辑</a>
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{if gt .MonitorTotalPages 1}}
+      <div class="adm-inline-actions" style="justify-content:center; margin-top:16px;">
+        {{if gt .MonitorPage 1}}
+        <a href="{{$.AdminBase}}/monitor?status={{.MonitorFilter}}&cat={{.FilterCat}}&q={{.Query}}&page={{add .MonitorPage -1}}" class="adm-btn">上一页</a>
+        {{end}}
+        <span class="adm-url-sub">第 {{.MonitorPage}} / {{.MonitorTotalPages}} 页</span>
+        {{if lt .MonitorPage .MonitorTotalPages}}
+        <a href="{{$.AdminBase}}/monitor?status={{.MonitorFilter}}&cat={{.FilterCat}}&q={{.Query}}&page={{add .MonitorPage 1}}" class="adm-btn">下一页</a>
+        {{end}}
+      </div>
+      {{end}}
+    </section>
     {{end}}
   </main>
 
@@ -1837,6 +2062,120 @@
           }
         });
       }
+    }
+
+    // 站点管理批量移动/修改/测活/删除
+    var siteTable = document.getElementById("sitesManageTable");
+    if (siteTable) {
+      var siteSelectAll = document.getElementById("siteSelectAll");
+      var siteCountEl = document.getElementById("siteSelectedCount");
+      var siteBatchForm = document.getElementById("siteBatchForm");
+      var siteBatchIds = document.getElementById("siteBatchIds");
+      var siteBatchAction = document.getElementById("siteBatchAction");
+      var siteTargetCat = document.getElementById("siteBatchTargetCat");
+      var siteBatchBtns = Array.from(document.querySelectorAll(".adm-site-batch-btn"));
+      var siteChecks = Array.from(siteTable.querySelectorAll(".site-row-check"));
+
+      function syncSiteSelection() {
+        var ids = siteChecks.filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+        if (siteCountEl) siteCountEl.textContent = "已选 " + ids.length + " 站";
+        if (siteBatchIds) siteBatchIds.value = ids.join(",");
+        siteBatchBtns.forEach(function (b) { b.disabled = ids.length === 0; });
+        if (siteSelectAll && siteChecks.length > 0) {
+          siteSelectAll.checked = ids.length === siteChecks.length;
+          siteSelectAll.indeterminate = ids.length > 0 && ids.length < siteChecks.length;
+        }
+      }
+
+      if (siteSelectAll) {
+        siteSelectAll.addEventListener("change", function () {
+          siteChecks.forEach(function (c) { c.checked = siteSelectAll.checked; });
+          syncSiteSelection();
+        });
+      }
+      siteTable.addEventListener("change", function (e) {
+        if (e.target && e.target.classList.contains("site-row-check")) {
+          syncSiteSelection();
+        }
+      });
+      siteBatchBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          syncSiteSelection();
+          var act = btn.getAttribute("data-action");
+          var ids = (siteBatchIds.value || "").split(",").filter(Boolean);
+          if (!ids.length) return;
+          if (act === "move" && (!siteTargetCat || siteTargetCat.value === "0")) {
+            alert("请先在左侧选择目标分类");
+            return;
+          }
+          if (act === "delete" && !confirm("确定批量删除选中的 " + ids.length + " 个站点吗？删除后不可恢复。")) {
+            return;
+          }
+          siteBatchAction.value = act;
+          siteBatchForm.submit();
+        });
+      });
+    }
+
+    // 监控明细多选批量删除/重抓
+    var monTable = document.getElementById("monitorSitesTable");
+    if (monTable) {
+      var monAll = document.getElementById("monSelectAll");
+      var monCnt = document.getElementById("monSelectedCount");
+      var monIds = document.getElementById("monBatchIds");
+      var monDel = document.getElementById("monBatchDelBtn");
+      var monChk = document.getElementById("monBatchCheckBtn");
+      var monForm = document.getElementById("monBatchForm");
+      var monChecks = Array.from(monTable.querySelectorAll(".mon-row-check"));
+
+      function syncMonSelection() {
+        var ids = monChecks.filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+        if (monCnt) monCnt.textContent = "已选 " + ids.length + " 站";
+        if (monIds) monIds.value = ids.join(",");
+        if (monDel) monDel.disabled = ids.length === 0;
+        if (monChk) monChk.disabled = ids.length === 0;
+        if (monAll && monChecks.length > 0) {
+          monAll.checked = ids.length === monChecks.length;
+          monAll.indeterminate = ids.length > 0 && ids.length < monChecks.length;
+        }
+      }
+      if (monAll) {
+        monAll.addEventListener("change", function () {
+          monChecks.forEach(function (c) { c.checked = monAll.checked; });
+          syncMonSelection();
+        });
+      }
+      monTable.addEventListener("change", function (e) {
+        if (e.target && e.target.classList.contains("mon-row-check")) syncMonSelection();
+      });
+      if (monForm) {
+        monForm.addEventListener("submit", function (e) {
+          var sub = document.activeElement;
+          if (sub && sub.value === "delete") {
+            var cnt = (monIds.value || "").split(",").filter(Boolean).length;
+            if (!confirm("确定批量删除选中的 " + cnt + " 个站点吗？")) e.preventDefault();
+          }
+        });
+      }
+    }
+
+    // 监控任务运行中实时轮询进度
+    var liveBanner = document.getElementById("monitorLiveBanner");
+    if (liveBanner && liveBanner.getAttribute("data-running") === "1") {
+      var timer = setInterval(function () {
+        fetch(adminBase + "/api/monitor/status")
+          .then(function (r) { return r.json(); })
+          .then(function (st) {
+            if (!st) return;
+            if (st.running) {
+              liveBanner.textContent = "正在执行「" + st.task_name + "」：" + st.done + " / " + st.total +
+                "（正常 " + st.ok_count + " · 失效 " + st.dead_count + " · 更新 SEO " + st.meta_updated + "）";
+            } else {
+              clearInterval(timer);
+              window.location.reload();
+            }
+          }).catch(function () {});
+      }, 2000);
     }
   })();
   </script>

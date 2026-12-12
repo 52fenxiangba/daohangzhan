@@ -137,6 +137,13 @@ type AdminPageData struct {
 	SitemapInfo      SitemapStatus
 	GoldSpotsForm    []GoldSpotItem
 	HomeBannersForm  []HomeBanner
+
+	MonitorStatus     MonitorStatus
+	MonitorFilter     string
+	MonitorSites      []Site
+	MonitorTotal      int
+	MonitorPage       int
+	MonitorTotalPages int
 }
 
 func (a *App) registerAdminRoutes(mux *http.ServeMux) {
@@ -150,6 +157,8 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/sites", a.handleAdminSites)
 	mux.HandleFunc("POST /admin/sites/save", a.handleAdminSitesSave)
 	mux.HandleFunc("POST /admin/sites/delete", a.handleAdminSitesDelete)
+	mux.HandleFunc("POST /admin/sites/batch", a.handleAdminSitesBatch)
+	mux.HandleFunc("POST /admin/sites/check-one", a.handleAdminSiteCheckOne)
 	mux.HandleFunc("POST /admin/sites/sort", a.handleAdminSitesSort)
 	mux.HandleFunc("POST /admin/sites/move", a.handleAdminSitesMove)
 	mux.HandleFunc("POST /admin/sites/reset-sort", a.handleAdminSitesResetSort)
@@ -211,8 +220,13 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/settings/r2", a.handleAdminR2Save)
 	mux.HandleFunc("POST /admin/settings/sitemap", a.handleAdminSitemapSave)
 	mux.HandleFunc("POST /admin/settings/sitemap/rebuild", a.handleAdminSitemapRebuild)
+	mux.HandleFunc("POST /admin/settings/monitor", a.handleAdminMonitorSettingsSave)
 	mux.HandleFunc("POST /admin/settings/password", a.handleAdminPasswordSave)
 	mux.HandleFunc("POST /admin/api/r2/upload", a.handleAdminR2Upload)
+
+	mux.HandleFunc("GET /admin/monitor", a.handleAdminMonitor)
+	mux.HandleFunc("POST /admin/monitor/run", a.handleAdminMonitorRun)
+	mux.HandleFunc("GET /admin/api/monitor/status", a.handleAdminMonitorStatusAPI)
 }
 
 func (a *App) adminURL(subPath string) string {
@@ -335,6 +349,15 @@ func (a *App) handleAdminLoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	user := r.FormValue("username")
 	pass := r.FormValue("password")
+	capInput := strings.TrimSpace(r.FormValue("captcha"))
+	if !a.captcha.Verify(readCaptchaCookie(r), capInput) {
+		a.renderAdmin(w, "admin_login.html", map[string]any{
+			"Title":     "后台登录 - 技术导航站",
+			"ErrMsg":    "验证码错误或已过期，请点击图片刷新后重新输入",
+			"AdminBase": a.store.AdminPath(),
+		})
+		return
+	}
 	if !a.store.VerifyAdmin(user, pass) {
 		a.renderAdmin(w, "admin_login.html", map[string]any{
 			"Title":     "后台登录 - 技术导航站",
@@ -506,6 +529,13 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 		a.adminRedirect(w, r, "/admin/sites", "", err.Error())
 		return
 	}
+	if id == 0 && a.monitor != nil && a.store.Settings().MonitorAutoMeta {
+		go func(siteID int) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, _ = a.monitor.CheckOneNow(ctx, siteID, false)
+		}(saved.ID)
+	}
 	a.adminRedirect(w, r, "/admin/sites", "站点「"+saved.Name+"」已保存并同步前台", "")
 }
 
@@ -520,6 +550,99 @@ func (a *App) handleAdminSitesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.adminRedirect(w, r, "/admin/sites", "站点已删除", "")
+}
+
+func (a *App) handleAdminSitesBatch(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	var ids []int
+	for _, raw := range r.Form["ids"] {
+		ids = append(ids, parseIDCSV(raw)...)
+	}
+	action := strings.TrimSpace(r.FormValue("action"))
+	ret := adminSitesReturnPath(r)
+	if strings.TrimSpace(r.FormValue("return_to")) == "monitor" {
+		ret = "/admin/monitor"
+	}
+
+	switch action {
+	case "delete":
+		n, err := a.store.DeleteSitesBatch(ids)
+		if err != nil {
+			a.adminRedirect(w, r, ret, "", err.Error())
+			return
+		}
+		a.adminRedirect(w, r, ret, fmt.Sprintf("已批量删除 %d 个站点", n), "")
+	case "move":
+		targetCat, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("target_category_id")))
+		n, err := a.store.MoveSitesCategoryBatch(ids, targetCat)
+		if err != nil {
+			a.adminRedirect(w, r, ret, "", err.Error())
+			return
+		}
+		a.adminRedirect(w, r, ret, fmt.Sprintf("已批量移动 %d 个站点到新分类", n), "")
+	case "update":
+		section := strings.TrimSpace(r.FormValue("batch_section"))
+		highlight := strings.TrimSpace(r.FormValue("batch_highlight"))
+		showIcon := strings.TrimSpace(r.FormValue("batch_show_icon"))
+		resetSort := r.FormValue("batch_reset_sort") == "1"
+		n, err := a.store.UpdateSitesBatch(ids, section, highlight, showIcon, resetSort)
+		if err != nil {
+			a.adminRedirect(w, r, ret, "", err.Error())
+			return
+		}
+		a.adminRedirect(w, r, ret, fmt.Sprintf("已批量修改 %d 个站点属性", n), "")
+	case "check_meta":
+		if a.monitor == nil {
+			a.adminRedirect(w, r, ret, "", "监控服务未初始化")
+			return
+		}
+		n, err := a.monitor.StartBatchTask("meta_force", 0, ids)
+		if err != nil {
+			a.adminRedirect(w, r, ret, "", err.Error())
+			return
+		}
+		a.adminRedirect(w, r, ret, fmt.Sprintf("已启动对 %d 个选中站点的链接检测与 SEO 重抓任务", n), "")
+	default:
+		a.adminRedirect(w, r, ret, "", "请选择有效的批量操作")
+	}
+}
+
+func (a *App) handleAdminSiteCheckOne(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	id, _ := strconv.Atoi(r.FormValue("id"))
+	forceMeta := r.FormValue("force_meta") != "0"
+	ret := adminSitesReturnPath(r)
+	if strings.TrimSpace(r.FormValue("return_to")) == "monitor" {
+		ret = "/admin/monitor"
+	}
+	if a.monitor == nil {
+		a.adminRedirect(w, r, ret, "", "监控服务未初始化")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	upd, err := a.monitor.CheckOneNow(ctx, id, forceMeta)
+	if err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	if upd.LinkStatus == "ok" {
+		msg := fmt.Sprintf("站点 #%d 检测正常 (HTTP %d)", id, upd.HTTPStatus)
+		if upd.UpdateMeta {
+			msg += "，已同步更新目标站 SEO 副标题/简介"
+		} else {
+			msg += "，目标站无有效 SEO 标签，已保留默认内容"
+		}
+		a.adminRedirect(w, r, ret, msg, "")
+		return
+	}
+	a.adminRedirect(w, r, ret, "", fmt.Sprintf("站点 #%d 检测异常：%s", id, upd.LinkError))
 }
 
 func adminSitesReturnPath(r *http.Request) string {
@@ -1125,7 +1248,128 @@ func (a *App) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 	if a.sitemap != nil {
 		data.SitemapInfo = a.sitemap.Status()
 	}
+	if a.monitor != nil {
+		data.MonitorStatus = a.monitor.Status()
+	}
 	a.renderAdmin(w, "admin.html", data)
+}
+
+func (a *App) handleAdminMonitor(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	data := a.baseAdminData(r, sess, "monitor", "链接存活与 SEO 元信息监控 - 技术导航后台")
+	if a.monitor != nil {
+		data.MonitorStatus = a.monitor.Status()
+	}
+	catID, _ := strconv.Atoi(r.URL.Query().Get("cat"))
+	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+
+	all := a.store.SitesByCategory(catID, q)
+	var filtered []Site
+	for _, s := range all {
+		switch statusFilter {
+		case "dead":
+			if s.LinkStatus != "dead" {
+				continue
+			}
+		case "ok":
+			if s.LinkStatus != "ok" {
+				continue
+			}
+		case "unchecked":
+			if s.LinkStatus != "" {
+				continue
+			}
+		case "nometa":
+			if s.MetaFetched {
+				continue
+			}
+		}
+		filtered = append(filtered, s)
+	}
+	total := len(filtered)
+	const perPage = 80
+	totalPages := (total + perPage - 1) / perPage
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+	start := (page - 1) * perPage
+	end := start + perPage
+	if end > total {
+		end = total
+	}
+	var paged []Site
+	if start < total {
+		paged = filtered[start:end]
+	}
+	data.FilterCat = catID
+	data.MonitorFilter = statusFilter
+	data.Query = q
+	data.MonitorSites = paged
+	data.MonitorTotal = total
+	data.MonitorPage = page
+	data.MonitorTotalPages = totalPages
+	a.renderAdmin(w, "admin.html", data)
+}
+
+func (a *App) handleAdminMonitorRun(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	mode := strings.TrimSpace(r.FormValue("mode"))
+	catID, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("cat")))
+	ret := "/admin/monitor"
+	if strings.TrimSpace(r.FormValue("return_to")) == "settings" {
+		ret = "/admin/settings"
+	}
+	if a.monitor == nil {
+		a.adminRedirect(w, r, ret, "", "监控服务未初始化")
+		return
+	}
+	n, err := a.monitor.StartBatchTask(mode, catID, nil)
+	if err != nil {
+		a.adminRedirect(w, r, ret, "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, ret, fmt.Sprintf("已启动后台监控/抓取任务（共 %d 个站点），请稍后刷新查看结果", n), "")
+}
+
+func (a *App) handleAdminMonitorSettingsSave(w http.ResponseWriter, r *http.Request) {
+	sess, ok := a.requireAdmin(w, r)
+	if !ok || !a.verifyAdminCSRF(w, r, sess) {
+		return
+	}
+	enabled := r.FormValue("monitor_enabled") == "1" || r.FormValue("monitor_enabled") == "on"
+	autoMeta := r.FormValue("monitor_auto_meta") == "1" || r.FormValue("monitor_auto_meta") == "on"
+	interval, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("monitor_interval_min")))
+	if err := a.store.UpdateMonitorSettings(enabled, interval, autoMeta); err != nil {
+		a.adminRedirect(w, r, "/admin/settings", "", err.Error())
+		return
+	}
+	a.adminRedirect(w, r, "/admin/settings", "链接监控与 SEO 抓取配置已保存", "")
+}
+
+func (a *App) handleAdminMonitorStatusAPI(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireAdmin(w, r); !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if a.monitor == nil {
+		_ = json.NewEncoder(w).Encode(MonitorStatus{})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(a.monitor.Status())
 }
 
 func (a *App) handleAdminPages(w http.ResponseWriter, r *http.Request) {

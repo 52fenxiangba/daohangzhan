@@ -32,10 +32,10 @@
       {{if .FormOK}}<div class="alert-box alert-ok">{{.FormOK}}</div>{{end}}
       <form method="post" action="/send.html" class="send-form">
         <div class="form-row-two">
-          <input type="text" name="name" value="{{.FormName}}" maxlength="60" placeholder="网站标题名称" required>
-          <input type="text" name="link" value="{{.FormLink}}" maxlength="200" placeholder="网站域名" required>
+          <input type="text" name="name" value="{{.FormName}}" maxlength="60" placeholder="网站标题名称（仅限纯文字）" required>
+          <input type="url" name="link" value="{{.FormLink}}" maxlength="200" placeholder="网站域名（仅支持 http:// 或 https://）" required>
         </div>
-        <textarea name="remake" rows="6" maxlength="500" placeholder="您想给站长说的话">{{.FormRemark}}</textarea>
+        <textarea name="remake" rows="6" maxlength="500" placeholder="您想给站长说的话（仅支持纯文字与普通网址，禁止代码或脚本）">{{.FormRemark}}</textarea>
         <div class="form-captcha-row">
           <input type="text" name="captcha" maxlength="8" placeholder="验证码" required autocomplete="off">
           <img src="/captcha" alt="验证码，点击刷新" class="captcha-img" id="captchaImg" title="点击刷新验证码">
@@ -49,8 +49,8 @@
       {{if .FormError}}<div class="alert-box alert-err">{{.FormError}}</div>{{end}}
       {{if .FormOK}}<div class="alert-box alert-ok">{{.FormOK}}</div>{{end}}
       <form method="post" action="/idea.html" class="send-form">
-        <input type="text" name="contact" value="{{.FormName}}" maxlength="80" placeholder="联系方式（QQ/邮箱，选填）">
-        <textarea name="content" rows="6" maxlength="500" placeholder="请描述您发现的死链、建议或合作意向..." required>{{.FormRemark}}</textarea>
+        <input type="text" name="contact" value="{{.FormName}}" maxlength="80" placeholder="联系方式（QQ/邮箱，选填，仅支持纯文字）">
+        <textarea name="content" rows="6" maxlength="500" placeholder="请描述您发现的死链、建议或合作意向（仅支持纯文字与 http/https 链接，禁止代码或脚本）..." required>{{.FormRemark}}</textarea>
         <div class="form-captcha-row">
           <input type="text" name="captcha" maxlength="8" placeholder="验证码" required autocomplete="off">
           <img src="/captcha" alt="验证码，点击刷新" class="captcha-img" id="captchaImg" title="点击刷新验证码">
