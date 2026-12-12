@@ -20,13 +20,45 @@
 <p class="adm-url-sub">请求与失败累计保存，含出口测试和健康检测。最近响应计至收到响应头。HTTP 400 及以上或连接错误计为失败。</p>
 </section>
 <section class="adm-panel">
-<h2>连接与测速</h2>
+<h2>连接与流量</h2>
+<div style="overflow:auto"><table class="adm-table"><thead><tr><th>节点</th><th>新建 / 均耗时</th><th>复用 / 均耗时</th><th>复用率</th><th>TLS 恢复</th><th>发送 / 接收</th><th>故障切换</th></tr></thead><tbody>
+{{range .Proxy.Nodes}}<tr data-proxy-id="{{.ID}}"><td>{{.Name}}</td>{{with .Stat}}<td>{{.Fresh}} / {{.Avg .ColdMS .Fresh}}</td><td>{{.Reused}} / {{.Avg .WarmMS .Reused}}</td><td>{{.ReuseRate}}</td><td>{{.Resumed}}</td><td>{{.Volume .Up}} / {{.Volume .Down}}</td><td>{{.Switches}}</td>{{end}}</tr>{{end}}
+</tbody></table></div>
+<p><span id="proxyLive">每 5 秒自动刷新累计值。</span>耗时统计从请求进入连接池到收到响应头，按每次 HTTP 响应计算。流量为程序与代理之间的字节数，包含协议开销，不含外层 SSH。</p>
+</section><script>
+(function(){
+ const rows=document.querySelectorAll('[data-proxy-id]');
+ if(!rows.length)return;
+ const status=document.getElementById('proxyLive');
+ async function update(){
+ try{
+ if(document.hidden)return;
+ const res=await fetch(location.pathname+'?live=1',{cache:'no-store'});
+ if(!res.ok||res.redirected)throw Error();
+ const stats=await res.json();
+ for(const row of rows){
+ const values=stats[row.dataset.proxyId];
+ if(values)values.forEach((v,i)=>row.cells[i+1].textContent=v);
+ }
+ status.textContent='更新于 '+new Date().toLocaleTimeString()+'。';
+ }catch(e){status.textContent='刷新失败，稍后重试。';}
+ finally{setTimeout(update,5000)}
+ }
+ update();
+})();
+</script>
+<section class="adm-panel"><h2>连接与测速</h2>
 <form id="proxyTune" class="adm-form-grid" method="post" action="{{.AdminBase}}/proxy">{{template "opsToken" .}}
 <label>测速网址<input type="url" required name="target" value="{{.Proxy.Tuning.Target}}"></label>
 <label>每个节点最大并发<input type="number" required min="1" max="32" name="limit" value="{{.Proxy.Tuning.Limit}}"></label>
 <label>健康检测间隔（分钟，0 关闭）<input type="number" required min="0" max="1440" name="interval" value="{{.Proxy.Tuning.Interval}}"></label>
+<label>空闲连接保留（秒）<input type="number" min="1" max="600" name="idle" value="{{.Proxy.Tuning.Idle}}"></label>
+<label>代理 TCP 连接超时（秒）<input type="number" min="1" max="60" name="dial" value="{{.Proxy.Tuning.Dial}}"></label>
+<label>TLS 握手超时（秒）<input type="number" min="1" max="60" name="tls" value="{{.Proxy.Tuning.Handshake}}"></label>
+<label>响应头超时（秒）<input type="number" min="1" max="60" name="header" value="{{.Proxy.Tuning.Header}}"></label>
+<label>批量站点检测并发<input type="number" min="1" max="32" name="workers" value="{{.Proxy.Tuning.Workers}}"></label>
 <div><button name="action" value="tune" class="adm-btn adm-btn-primary">保存测速设置</button></div></form>
-<p>请使用不含参数的公开网页，保存后再测速。健康检测连续两次失败时，允许切换的策略优先直连，恢复后重新使用原策略。仅代理及双线路不受影响。</p>
+<p>各阶段仍受任务总超时限制。请使用不含参数的公开网页，保存后再测速。健康检测连续两次失败时，允许切换的策略优先直连，恢复后重新使用原策略。仅代理及双线路不受影响。</p>
 <form method="post" action="{{.AdminBase}}/proxy">{{template "opsToken" .}}直连失败、代理成功后，记住该站点 30 分钟。当前 {{.Proxy.Remembered}} 条 <button name="action" value="forget" class="adm-btn">清空线路记忆</button></form>
 </section>
 <section class="adm-panel">
@@ -52,6 +84,7 @@
 <label>端口<input type="number" required name="port" min="1" max="65535" value="{{.Port}}"></label>
 <label>代理账号<input name="user" autocomplete="off" value="{{.User}}"></label>
 <label>代理密码<input name="password" type="password" autocomplete="new-password" placeholder="{{if .HasPassword}}已设置，留空保留{{else}}无认证时请清空账号{{end}}"></label>
+{{$node := .}}<label>备用节点（仅切换一次）<select name="backup"><option value="">关闭</option>{{range $.Proxy.Nodes}}{{if and .Enabled (ne .ID $node.ID)}}<option value="{{.ID}}" {{if eq .ID $node.Backup}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select></label>
 <label><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> 启用节点</label>
 {{if .HasPassword}}<label><input type="checkbox" name="clear"> 清除原密码（同时清空账号）</label>{{end}}
 <div><button class="adm-btn adm-btn-primary" name="action" value="save">保存节点</button> {{if .ID}}<a class="adm-btn" href="{{$.AdminBase}}/proxy">取消</a>{{end}}</div>

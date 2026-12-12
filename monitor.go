@@ -381,7 +381,16 @@ func (m *SiteMonitorService) StartBatchTask(mode string, catID int, siteIDs []in
 
 		results := make(chan SiteMonitorUpdate, len(targets))
 		var wg sync.WaitGroup
-		workers := 6
+		cfg := m.store.proxyConfig()
+		opt := cfg.Tuning.defaults()
+		workers := opt.Workers
+		module := "monitor"
+		if mode == "meta_missing" || mode == "meta_force" {
+			module = "seo"
+		}
+		if route := cfg.Routes[module]; route != "" && route != "direct" {
+			workers = min(workers, opt.Limit)
+		}
 		if len(targets) < workers {
 			workers = len(targets)
 		}

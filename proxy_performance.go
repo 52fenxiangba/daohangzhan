@@ -19,11 +19,27 @@ import (
 )
 
 type proxySettings struct {
-	Limit, Interval int
-	Target          string
+	Idle, Dial, Handshake, Header, Workers int
+	Limit, Interval                        int
+	Target                                 string
 }
 
 func (o proxySettings) defaults() proxySettings {
+	if o.Idle <= 0 {
+		o.Idle = 90
+	}
+	if o.Dial <= 0 {
+		o.Dial = 5
+	}
+	if o.Handshake <= 0 {
+		o.Handshake = 6
+	}
+	if o.Header <= 0 {
+		o.Header = 8
+	}
+	if o.Workers <= 0 {
+		o.Workers = 6
+	}
 	if o.Limit < 1 || o.Limit > 32 {
 		o.Limit = 6
 	}
@@ -76,7 +92,15 @@ func (p *proxyManager) transport(key poolKey, endpoint *url.URL) *http.Transport
 		p.pools[oldest].tr.CloseIdleConnections()
 		delete(p.pools, oldest)
 	}
-	tr := &http.Transport{Proxy: http.ProxyURL(endpoint), IdleConnTimeout: 90 * time.Second, MaxIdleConns: 4, MaxIdleConnsPerHost: 4, TLSClientConfig: &tls.Config{ServerName: key.Host, MinVersion: tls.VersionTLS12}}
+	opt := p.config.Tuning.defaults()
+	dialer := net.Dialer{Timeout: time.Duration(opt.Dial) * time.Second}
+	tr := &http.Transport{Proxy: http.ProxyURL(endpoint), DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, e := dialer.DialContext(ctx, network, addr)
+		if e != nil {
+			return nil, e
+		}
+		return &meteredConn{conn, p, key.Node.ID}, nil
+	}, TLSHandshakeTimeout: time.Duration(opt.Handshake) * time.Second, ResponseHeaderTimeout: time.Duration(opt.Header) * time.Second, IdleConnTimeout: time.Duration(opt.Idle) * time.Second, MaxIdleConns: 4, MaxIdleConnsPerHost: 4, TLSClientConfig: &tls.Config{ClientSessionCache: tls.NewLRUClientSessionCache(2), ServerName: key.Host, MinVersion: tls.VersionTLS12}}
 	p.pools[key] = proxyPool{tr, now}
 	return tr
 }

@@ -325,3 +325,49 @@ func TestProxyLimitAndURL(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyNetwork(t *testing.T) {
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
+	defer primary.Close()
+	spare := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "backup") }))
+	defer spare.Close()
+	node := func(id string, s *httptest.Server) proxyNode {
+		return proxyNode{ID: id, Enabled: true, Kind: "http", Host: "127.0.0.1", Port: s.Listener.Addr().(*net.TCPAddr).Port}
+	}
+	a, b := node("a", primary), node("b", spare)
+	a.Backup = b.ID
+	s := &Store{}
+	p := &s.proxies
+	p.config = proxyConfig{Nodes: []proxyNode{a, b}, Routes: map[string]string{"feed": "only:a"}, Tuning: proxySettings{Idle: 41, Header: 3, Handshake: 4}}
+	for i := 0; i < 2; i++ {
+		r, _ := http.NewRequest("GET", "http://192.0.2.5/", nil)
+		resp, err := s.outbound(&http.Client{Timeout: time.Second}, r, "feed")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(data) != "backup" {
+			t.Fatal(string(data))
+		}
+	}
+	v := p.view("")
+	st := v.Nodes[1].Stat
+	if v.Nodes[0].Stat.Switches != 2 || st.Up == 0 || st.Down == 0 || st.Fresh != 1 || st.Reused != 1 || st.ReuseRate() != "50.0%" {
+		t.Fatal(st)
+	}
+	if _, err := p.resolve(context.Background(), "127.0.0.1"); err == nil {
+		t.Fatal("private IP")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.dns) != 1 {
+		t.Fatal("invalid DNS cache")
+	}
+	for _, pool := range p.pools {
+		tr := pool.tr
+		if tr.TLSClientConfig.ClientSessionCache == nil || tr.IdleConnTimeout != 41*time.Second || tr.TLSHandshakeTimeout != 4*time.Second || tr.ResponseHeaderTimeout != 3*time.Second {
+			t.Fatal("transport config")
+		}
+	}
+}

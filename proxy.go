@@ -19,6 +19,7 @@ import (
 )
 
 type proxyNode struct {
+	Backup                               string
 	ID, Name, Kind, Host, User, Password string
 	Port                                 int
 	Enabled                              bool
@@ -29,15 +30,17 @@ type proxyConfig struct {
 	Routes map[string]string
 }
 type proxyStat struct {
-	Checked          time.Time
-	Misses           int
-	Report           speedReport
-	Trend            []speedSample
-	Requests, Failed int
-	LastMS           int64
-	Last, IP         string
+	Up, Down, Fresh, Reused, ColdMS, WarmMS, Resumed, Switches int64
+	Checked                                                    time.Time
+	Misses                                                     int
+	Report                                                     speedReport
+	Trend                                                      []speedSample
+	Requests, Failed                                           int
+	LastMS                                                     int64
+	Last, IP                                                   string
 }
 type proxyManager struct {
+	dns      map[string]dnsEntry
 	pools    map[poolKey]proxyPool
 	slots    map[string]*nodeSlots
 	memory   map[string]time.Time
@@ -138,18 +141,9 @@ func (p pinnedProxy) RoundTrip(r *http.Request) (*http.Response, error) {
 	if u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return nil, errors.New("不允许的代理目标")
 	}
-	ips, e := net.DefaultResolver.LookupIP(r.Context(), "ip", u.Hostname())
-	if e != nil || len(ips) == 0 {
-		return nil, errors.New("代理目标解析失败")
-	}
-	ip := ips[0]
-	for _, v := range ips {
-		if !v.IsGlobalUnicast() || isCrawlerDisallowedIP(v) {
-			return nil, errors.New("禁止代理访问内部地址")
-		}
-		if v.To4() != nil {
-			ip = v
-		}
+	ips, e := p.manager.resolve(r.Context(), u.Hostname())
+	if e != nil {
+		return nil, e
 	}
 	q := r.Clone(r.Context())
 	q.Host = u.Host
@@ -160,7 +154,7 @@ func (p pinnedProxy) RoundTrip(r *http.Request) (*http.Response, error) {
 			port = "443"
 		}
 	}
-	q.URL.Host = net.JoinHostPort(ip.String(), port)
+	q.URL.Host = p.manager.address(p.node, u.Hostname(), port, u.Scheme, ips)
 	if p.endpoint.Scheme == "http" && u.Scheme == "http" {
 		// Force an absolute URI with the pinned IP even when the Host header is a domain.
 		q.URL.Opaque = "http://" + q.URL.Host + u.EscapedPath()
@@ -173,7 +167,7 @@ func (p pinnedProxy) RoundTrip(r *http.Request) (*http.Response, error) {
 	if e != nil {
 		return nil, e
 	}
-	resp, e := tr.RoundTrip(q)
+	resp, e := p.manager.round(tr, q, p.node)
 	if e != nil {
 		release()
 	} else {
@@ -246,7 +240,7 @@ func (s *Store) outbound(client *http.Client, r *http.Request, module string) (*
 	}
 	mode, id, _ := strings.Cut(route, ":")
 	n, _ := c.find(id)
-	via := func(cl *http.Client) (*http.Response, error) { return s.proxies.run(cl, r, n, module) }
+	via := func(cl *http.Client) (*http.Response, error) { return s.proxies.via(cl, r, c, n, module) }
 	if mode == "only" {
 		return via(client)
 	}
@@ -415,6 +409,20 @@ func (a *App) proxyAdmin(w http.ResponseWriter, r *http.Request) {
 		a.adminRedirect(w, r, "/admin/proxy", msg, failure)
 		return
 	}
+	if r.URL.Query().Get("live") == "1" {
+		p := &a.store.proxies
+		data := map[string][]string{}
+		p.mu.Lock()
+		for _, n := range p.config.Nodes {
+			st := p.stats[n.ID]
+			data[n.ID] = []string{fmt.Sprint(st.Fresh) + " / " + st.Avg(st.ColdMS, st.Fresh), fmt.Sprint(st.Reused) + " / " + st.Avg(st.WarmMS, st.Reused), st.ReuseRate(), fmt.Sprint(st.Resumed), st.Volume(st.Up) + " / " + st.Volume(st.Down), fmt.Sprint(st.Switches)}
+		}
+		p.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(data)
+		return
+	}
 	d := a.baseAdminData(r, sess, "proxy", "代理管理")
 	d.Proxy = a.store.proxies.view(r.URL.Query().Get("edit"))
 	a.renderAdmin(w, "admin.html", d)
@@ -444,7 +452,20 @@ func (s *Store) changeProxy(r *http.Request) (string, error) {
 		return "已清空线路记忆", nil
 	}
 	if action == "tune" {
-		opt := proxySettings{num(r.PostFormValue("limit")), num(r.PostFormValue("interval")), strings.TrimSpace(r.PostFormValue("target"))}
+		opt := proxySettings{Limit: num(r.PostFormValue("limit")), Interval: num(r.PostFormValue("interval")), Target: strings.TrimSpace(r.PostFormValue("target"))}
+		for _, field := range []struct {
+			name  string
+			value *int
+			max   int
+		}{{"idle", &opt.Idle, 600}, {"dial", &opt.Dial, 60}, {"tls", &opt.Handshake, 60}, {"header", &opt.Header, 60}, {"workers", &opt.Workers, 32}} {
+			if raw := r.PostFormValue(field.name); raw != "" {
+				v := num(raw)
+				if v < 1 || v > field.max {
+					return "", errors.New("请检查超时和并发设置范围")
+				}
+				*field.value = v
+			}
+		}
 		if opt.Limit < 1 || opt.Limit > 32 || opt.Interval < 0 || opt.Interval > 1440 {
 			return "", errors.New("并发范围 1–32，检测间隔 0–1440 分钟")
 		}
@@ -467,6 +488,11 @@ func (s *Store) changeProxy(r *http.Request) (string, error) {
 		}
 		enabled := r.PostFormValue("enabled") == "on"
 		if ok && (!enabled || action == "delete") {
+			for _, node := range c.Nodes {
+				if node.Backup == id {
+					return "", errors.New("请先解除备用节点绑定 " + node.Name)
+				}
+			}
 			for _, route := range c.Routes {
 				if strings.HasSuffix(route, ":"+id) {
 					return "", errors.New("请先解除模块线路绑定")
@@ -487,7 +513,14 @@ func (s *Store) changeProxy(r *http.Request) (string, error) {
 			}
 		} else {
 			field := func(k string) string { return strings.TrimSpace(r.PostFormValue(k)) }
-			n := proxyNode{id, field("name"), field("kind"), field("host"), field("user"), r.PostFormValue("password"), num(field("port")), enabled}
+			backup := field("backup")
+			if backup != "" {
+				alt, exists := c.find(backup)
+				if !exists || !alt.Enabled || id == backup {
+					return "", errors.New("请选择其他启用中的备用节点")
+				}
+			}
+			n := proxyNode{backup, id, field("name"), field("kind"), field("host"), field("user"), r.PostFormValue("password"), num(field("port")), enabled}
 			ip := net.ParseIP(n.Host)
 			if n.Name == "" || len(n.Name) > 100 || ip == nil || (!ip.IsLoopback() && (isDisallowedIP(ip) || !ip.IsGlobalUnicast())) || n.Port < 1 || n.Port > 65535 || (n.Kind != "socks5" && n.Kind != "http") {
 				return "", errors.New("请检查名称、协议、IP 和端口，仅支持回环或公网 IP")
@@ -522,6 +555,13 @@ func (s *Store) changeProxy(r *http.Request) (string, error) {
 	before := p.config.Tuning.defaults()
 	if p.save(c) != nil {
 		return "", errors.New("代理配置写入失败，请检查数据目录权限")
+	}
+	after := c.Tuning.defaults()
+	if before.Idle != after.Idle || before.Dial != after.Dial || before.Handshake != after.Handshake || before.Header != after.Header {
+		for _, pool := range p.pools {
+			pool.tr.CloseIdleConnections()
+		}
+		p.pools = nil
 	}
 	if before.Limit != c.Tuning.defaults().Limit {
 		for _, v := range p.slots {
