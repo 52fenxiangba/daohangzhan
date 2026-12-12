@@ -1395,6 +1395,7 @@ func main() {
 	app.crawler.Start(crawlCtx)
 	app.sitemap.Start(crawlCtx)
 	app.monitor.Start(crawlCtx)
+	store.proxies.start(crawlCtx)
 	go store.autoBackup(crawlCtx)
 	go store.maintenance(crawlCtx)
 
@@ -1418,6 +1419,7 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+	store.proxies.flush()
 	if err := store.closeStorage(); err != nil {
 		log.Print(err)
 	}

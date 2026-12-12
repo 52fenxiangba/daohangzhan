@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/tls"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,15 +24,24 @@ type proxyNode struct {
 	Enabled                              bool
 }
 type proxyConfig struct {
+	Tuning proxySettings
 	Nodes  []proxyNode
 	Routes map[string]string
 }
 type proxyStat struct {
+	Checked          time.Time
+	Misses           int
+	Report           speedReport
+	Trend            []speedSample
 	Requests, Failed int
 	LastMS           int64
 	Last, IP         string
 }
 type proxyManager struct {
+	pools    map[poolKey]proxyPool
+	slots    map[string]*nodeSlots
+	memory   map[string]time.Time
+	dirty    bool
 	mu       sync.Mutex
 	path     string
 	config   proxyConfig
@@ -57,15 +66,16 @@ func (p *proxyManager) load(storePath string) error {
 	if e != nil || json.Unmarshal(b, &p.config) != nil {
 		return errors.New("代理配置读取失败，请检查 proxy-private.json")
 	}
+	p.restore()
 	return nil
 }
-func (p *proxyManager) save(c proxyConfig) error {
-	if p.path != "" {
+func writeProxyFile(path string, c any) error {
+	if path != "" {
 		b, e := json.Marshal(c)
 		if e != nil {
 			return e
 		}
-		f, e := os.CreateTemp(filepath.Dir(p.path), "proxy-private.*")
+		f, e := os.CreateTemp(filepath.Dir(path), "proxy-private.*")
 		if e != nil {
 			return e
 		}
@@ -78,9 +88,15 @@ func (p *proxyManager) save(c proxyConfig) error {
 		if ce != nil {
 			return ce
 		}
-		if e = os.Rename(f.Name(), p.path); e != nil {
+		if e = os.Rename(f.Name(), path); e != nil {
 			return e
 		}
+	}
+	return nil
+}
+func (p *proxyManager) save(c proxyConfig) error {
+	if e := writeProxyFile(p.path, c); e != nil {
+		return e
 	}
 	p.config = c
 	return nil
@@ -111,7 +127,11 @@ func withRoute(ctx context.Context, module, route string) context.Context {
 }
 
 // Pin the validated public address on each redirect, preserving HTTP Host and TLS identity.
-type pinnedProxy struct{ endpoint *url.URL }
+type pinnedProxy struct {
+	endpoint *url.URL
+	manager  *proxyManager
+	node     proxyNode
+}
 
 func (p pinnedProxy) RoundTrip(r *http.Request) (*http.Response, error) {
 	u := r.URL
@@ -148,8 +168,17 @@ func (p pinnedProxy) RoundTrip(r *http.Request) (*http.Response, error) {
 			q.URL.Opaque += "/"
 		}
 	}
-	tr := &http.Transport{Proxy: http.ProxyURL(p.endpoint), DisableKeepAlives: true, TLSClientConfig: &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12}}
+	tr := p.manager.transport(poolKey{p.node, u.Hostname(), q.URL.Host, u.Scheme}, p.endpoint)
+	release, e := p.manager.acquire(q.Context(), p.node.ID)
+	if e != nil {
+		return nil, e
+	}
 	resp, e := tr.RoundTrip(q)
+	if e != nil {
+		release()
+	} else {
+		resp.Body = &slotBody{ReadCloser: resp.Body, release: release}
+	}
 	if resp != nil {
 		resp.Request = r
 	}
@@ -164,7 +193,7 @@ func (p *proxyManager) run(client *http.Client, r *http.Request, n proxyNode, mo
 		endpoint.User = url.UserPassword(n.User, n.Password)
 	}
 	c := *client
-	c.Transport = pinnedProxy{endpoint}
+	c.Transport = pinnedProxy{endpoint, p, n}
 	start := time.Now()
 	resp, e := c.Do(r)
 	reason := ""
@@ -198,6 +227,7 @@ func (p *proxyManager) run(client *http.Client, r *http.Request, n proxyNode, mo
 		p.failures = cut(p.failures, 50)
 	}
 	p.stats[n.ID] = st
+	p.dirty = true
 	return resp, e
 }
 
@@ -225,7 +255,13 @@ func (s *Store) outbound(client *http.Client, r *http.Request, module string) (*
 	}
 	first := func(cl *http.Client) (*http.Response, error) { return cl.Do(r) }
 	second := via
-	if mode == "first" {
+	key := id + "|" + r.URL.Scheme + "://" + strings.ToLower(r.URL.Host)
+	remembered, down := s.proxies.prefer(id, key)
+	proxyFirst := mode == "first" || remembered
+	if down {
+		proxyFirst = false
+	}
+	if proxyFirst {
 		first, second = second, first
 	}
 	cl := *client
@@ -242,7 +278,11 @@ func (s *Store) outbound(client *http.Client, r *http.Request, module string) (*
 	if e == nil {
 		resp.Body.Close()
 	}
-	return second(client)
+	resp, e = second(client)
+	if mode == "auto" && e == nil && resp.StatusCode >= 200 && resp.StatusCode < 400 {
+		s.proxies.remember(key, !proxyFirst)
+	}
+	return resp, e
 }
 
 func (p *proxyManager) probe(ctx context.Context, n proxyNode) (string, error) {
@@ -261,6 +301,7 @@ func (p *proxyManager) probe(ctx context.Context, n proxyNode) (string, error) {
 			st := p.stats[n.ID]
 			st.Failed++
 			p.stats[n.ID] = st
+			p.dirty = true
 			p.failures = cut(append([]string{start.Format("01-02 15:04:05") + " · " + n.Name + " · 出口检测未返回有效 IP"}, p.failures...), 50)
 			p.mu.Unlock()
 		}
@@ -270,6 +311,7 @@ func (p *proxyManager) probe(ctx context.Context, n proxyNode) (string, error) {
 	st := p.stats[n.ID]
 	st.IP = ip
 	p.stats[n.ID] = st
+	p.dirty = true
 	p.mu.Unlock()
 	return fmt.Sprintf("出口 IP %s，耗时 %d ms", ip, time.Since(start).Milliseconds()), nil
 }
@@ -292,10 +334,12 @@ type proxyRow struct {
 	HasPassword bool
 }
 type proxyView struct {
-	Nodes   []proxyRow
-	Rules   []proxyRule
-	Editing proxyRow
-	Errors  []string
+	Tuning     proxySettings
+	Remembered int
+	Nodes      []proxyRow
+	Rules      []proxyRule
+	Editing    proxyRow
+	Errors     []string
 }
 
 func (v proxyView) Options(key, route string) []proxyOption {
@@ -329,7 +373,8 @@ func (v proxyView) Options(key, route string) []proxyOption {
 func (p *proxyManager) view(id string) proxyView {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	v := proxyView{Errors: p.failures, Editing: proxyRow{proxyNode: proxyNode{Host: "127.0.0.1", Port: 1080, User: "dhzproxy", Enabled: true}}}
+	p.expire()
+	v := proxyView{Tuning: p.config.Tuning.defaults(), Remembered: len(p.memory), Errors: p.failures, Editing: proxyRow{proxyNode: proxyNode{Host: "127.0.0.1", Port: 1080, User: "dhzproxy", Enabled: true}}}
 	for _, n := range p.config.Nodes {
 		row := proxyRow{n, p.stats[n.ID], n.Password != ""}
 		row.Password = ""
@@ -377,6 +422,11 @@ func (a *App) proxyAdmin(w http.ResponseWriter, r *http.Request) {
 func (s *Store) changeProxy(r *http.Request) (string, error) {
 	p := &s.proxies
 	id, action := r.PostFormValue("id"), r.PostFormValue("action")
+	if action == "speed" {
+		cfg := s.proxyConfig()
+		n, _ := cfg.find(id)
+		return p.measure(r.Context(), n, cfg.Tuning.defaults().Target, 5)
+	}
 	if action == "test" {
 		n, _ := s.proxyConfig().find(id)
 		return p.probe(r.Context(), n)
@@ -388,7 +438,21 @@ func (s *Store) changeProxy(r *http.Request) (string, error) {
 	c := p.config
 	c.Nodes = append([]proxyNode(nil), c.Nodes...)
 	old, ok := c.find(id)
-	if action == "routes" {
+	if action == "forget" {
+		p.memory = nil
+		p.dirty = true
+		return "已清空线路记忆", nil
+	}
+	if action == "tune" {
+		opt := proxySettings{num(r.PostFormValue("limit")), num(r.PostFormValue("interval")), strings.TrimSpace(r.PostFormValue("target"))}
+		if opt.Limit < 1 || opt.Limit > 32 || opt.Interval < 0 || opt.Interval > 1440 {
+			return "", errors.New("并发范围 1–32，检测间隔 0–1440 分钟")
+		}
+		if e := checkProbeURL(opt.Target); e != nil {
+			return "", e
+		}
+		c.Tuning = opt
+	} else if action == "routes" {
 		c.Routes = map[string]string{}
 		for _, rule := range proxyRules {
 			route := r.PostFormValue(rule.Key)
@@ -455,11 +519,42 @@ func (s *Store) changeProxy(r *http.Request) (string, error) {
 	} else {
 		return "", errors.New("无效操作")
 	}
+	before := p.config.Tuning.defaults()
 	if p.save(c) != nil {
 		return "", errors.New("代理配置写入失败，请检查数据目录权限")
 	}
-	if action != "routes" && id != "" {
-		delete(p.stats, id)
+	if before.Limit != c.Tuning.defaults().Limit {
+		for _, v := range p.slots {
+			v.wake()
+		}
+	}
+	if before.Target != c.Tuning.defaults().Target {
+		for k, st := range p.stats {
+			st.Checked = time.Time{}
+			st.Misses = 0
+			st.Report = speedReport{}
+			st.Trend = nil
+			p.stats[k] = st
+		}
+		p.dirty = true
+	}
+	if (action == "save" || action == "delete") && id != "" {
+		for k, v := range p.pools {
+			if k.Node.ID == id {
+				v.tr.CloseIdleConnections()
+				delete(p.pools, k)
+			}
+		}
+		for k := range p.memory {
+			if strings.HasPrefix(k, id+"|") {
+				delete(p.memory, k)
+			}
+		}
+		next, _ := c.find(id)
+		if action == "delete" || next.Host != old.Host || next.Port != old.Port || next.Kind != old.Kind {
+			delete(p.stats, id)
+		}
+		p.dirty = true
 	}
 	return "代理设置已保存", nil
 }

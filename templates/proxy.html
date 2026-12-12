@@ -5,19 +5,41 @@
 <p>默认直连。国内 SSH 隧道请填本机 127.0.0.1 和转发端口，无需开放公网端口。仅使用可信代理，公网明文代理可能泄露凭据。</p>
 <div style="overflow:auto">
 <table class="adm-table">
-<thead><tr><th>节点</th><th>连接地址</th><th>最近测试出口</th><th>请求 / 失败</th><th>最近响应</th><th>操作</th></tr></thead>
+<thead><tr><th>节点</th><th>连接地址</th><th>最近测试出口</th><th>请求 / 失败 · 成功率</th><th>最近响应</th><th>操作</th></tr></thead>
 <tbody>{{range .Proxy.Nodes}}<tr>
-<td><strong>{{.Name}}</strong> {{if .Enabled}}<span class="status-pill st-ok">启用</span>{{else}}已停用{{end}}</td>
+<td><strong>{{.Name}}</strong> {{if .Enabled}}<span class="status-pill st-ok">启用</span><div>{{.Stat.Health}} {{if not .Stat.Checked.IsZero}}· {{.Stat.Checked.Format "01-02 15:04"}}{{end}}</div>{{else}}已停用{{end}}</td>
 <td>{{.Kind}} · {{.Host}}:{{.Port}}</td>
-<td>{{or .Stat.IP "待测试"}}</td><td>{{.Stat.Requests}} / {{.Stat.Failed}}</td>
+<td>{{or .Stat.IP "待测试"}}</td><td>{{.Stat.Requests}} / {{.Stat.Failed}} · {{.Stat.Rate}}</td>
 <td>{{if .Stat.Last}}{{.Stat.LastMS}} ms<div class="adm-url-sub">{{.Stat.Last}}</div>{{else}}—{{end}}</td>
 <td><form method="post" action="{{$.AdminBase}}/proxy" class="adm-inline-form">{{template "opsToken" $}}
 <input type="hidden" name="id" value="{{.ID}}">
-{{if .Enabled}}<button class="adm-btn" name="action" value="test">测试出口</button>{{end}}
+{{if .Enabled}}<button class="adm-btn" name="action" value="test">测试出口</button> <button class="adm-btn" name="action" value="speed" onclick="this.innerText='测速中…'">连续测速 5 次</button>{{end}}
 <a class="adm-btn" href="{{$.AdminBase}}/proxy?edit={{.ID}}#node">编辑</a>
 <button class="adm-btn" name="action" value="delete" onclick="return confirm('确定删除此节点？')">删除</button></form></td>
 </tr>{{else}}<tr><td colspan="6">尚未添加节点。保存后先测试出口，再分配线路。</td></tr>{{end}}</tbody></table></div>
-<p class="adm-url-sub">统计本次运行期间的代理请求，包含出口测试。耗时计至响应头，HTTP 400 及以上或连接错误计为失败。编辑节点后计数重置。</p>
+<p class="adm-url-sub">请求与失败累计保存，含出口测试和健康检测。最近响应计至收到响应头。HTTP 400 及以上或连接错误计为失败。</p>
+</section>
+<section class="adm-panel">
+<h2>连接与测速</h2>
+<form id="proxyTune" class="adm-form-grid" method="post" action="{{.AdminBase}}/proxy">{{template "opsToken" .}}
+<label>测速网址<input type="url" required name="target" value="{{.Proxy.Tuning.Target}}"></label>
+<label>每个节点最大并发<input type="number" required min="1" max="32" name="limit" value="{{.Proxy.Tuning.Limit}}"></label>
+<label>健康检测间隔（分钟，0 关闭）<input type="number" required min="0" max="1440" name="interval" value="{{.Proxy.Tuning.Interval}}"></label>
+<div><button name="action" value="tune" class="adm-btn adm-btn-primary">保存测速设置</button></div></form>
+<p>请使用不含参数的公开网页，保存后再测速。健康检测连续两次失败时，允许切换的策略优先直连，恢复后重新使用原策略。仅代理及双线路不受影响。</p>
+<form method="post" action="{{.AdminBase}}/proxy">{{template "opsToken" .}}直连失败、代理成功后，记住该站点 30 分钟。当前 {{.Proxy.Remembered}} 条 <button name="action" value="forget" class="adm-btn">清空线路记忆</button></form>
+</section>
+<section class="adm-panel">
+<h2>测速记录</h2>
+<p>每轮取成功样本的平均值。建连包括本机解析、排队和代理协商，响应表示连接就绪至收到响应头，合计包含最多 512 KiB 正文。单位为毫秒。</p>
+{{range .Proxy.Nodes}}{{if .Enabled}}
+<h3>{{.Name}} · 最近 20 轮的末次请求</h3>
+<div style="display:flex;align-items:end;gap:4px;min-height:34px">{{range .Stat.Trend}}<span style="display:inline-block;width:12px;height:{{.Bar}}px;background:{{if .Failure}}#e96969{{else}}#17b9a6{{end}}" title="{{.Total}} ms · HTTP {{.Code}} {{.Failure}}"></span>{{else}}尚无记录{{end}}</div>
+<p class="adm-url-sub">左侧最新，红色表示失败，耗时超过 2900 ms 的柱高相同。</p>
+{{with .Stat.Report}}{{if .At}}<p>{{.At}} · {{.Target}} · 成功 {{.Success}}/5 {{if .Success}}· 平均 <strong>{{.Mean}} ms</strong>{{end}}</p>
+<div style="overflow:auto"><table class="adm-table"><thead><tr><th>连接</th><th>建连</th><th>TLS</th><th>响应</th><th>合计</th><th>结果</th></tr></thead><tbody>
+{{range .Samples}}<tr><td>{{if .Reused}}复用{{else if .Failure}}—{{else}}新建{{end}}</td><td>{{.Connect}}</td><td>{{.TLS}}</td><td>{{.Wait}}</td><td>{{.Total}}</td><td>{{if .Failure}}{{.Failure}}{{else}}HTTP {{.Code}}{{end}}</td></tr>{{end}}</tbody></table></div>
+{{end}}{{end}}{{end}}{{end}}
 </section>
 <section class="adm-panel" id="node">
 {{with .Proxy.Editing}}
@@ -44,5 +66,5 @@
 </form>
 </section>
 <section class="adm-panel"><h2>代理异常 · 最近 50 条</h2>
-{{range .Proxy.Errors}}<p>{{.}}</p>{{else}}<p>本次运行暂无异常。</p>{{end}}</section>
+{{range .Proxy.Errors}}<p>{{.}}</p>{{else}}<p>暂无异常。</p>{{end}}</section>
 {{end}}

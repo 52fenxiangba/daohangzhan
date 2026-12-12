@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -39,7 +40,7 @@ func TestProxySwitchAndDual(t *testing.T) {
 	defer proxy.Close()
 	s := &Store{}
 	n := proxyNode{ID: "x", Name: "test", Kind: "http", Host: "127.0.0.1", Port: proxy.Listener.Addr().(*net.TCPAddr).Port, Enabled: true, User: "u", Password: "p"}
-	s.proxies.config = proxyConfig{[]proxyNode{n}, map[string]string{"monitor": "dual:x", "feed": "auto:x"}}
+	s.proxies.config = proxyConfig{Nodes: []proxyNode{n}, Routes: map[string]string{"monitor": "dual:x", "feed": "auto:x"}}
 	m := NewSiteMonitorService(s, false)
 	m.client.Transport = directStub(403)
 	u := m.InspectSite(context.Background(), Site{URL: "http://192.0.2.1/"}, true, true)
@@ -205,5 +206,122 @@ func TestHTTPSProxyTunnel(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("missing TLS tunnel")
+	}
+}
+
+func TestProxyPerformance(t *testing.T) {
+	var bad atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if bad.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	s := &Store{}
+	p := &s.proxies
+	path := t.TempDir() + "/store.json"
+	if e := p.load(path); e != nil {
+		t.Fatal(e)
+	}
+	n := proxyNode{ID: "n", Host: "127.0.0.1", Port: srv.Listener.Addr().(*net.TCPAddr).Port, Enabled: true, Kind: "http"}
+	target := "http://192.0.2.4/"
+	cfg := proxyConfig{Nodes: []proxyNode{n}, Routes: map[string]string{"feed": "auto:n"}, Tuning: proxySettings{Limit: 1, Target: target, Interval: 5}}
+	if e := p.save(cfg); e != nil {
+		t.Fatal(e)
+	}
+	ctx := context.Background()
+	if _, e := p.measure(ctx, n, target, 5); e != nil {
+		t.Fatal(e)
+	}
+	report := p.stats["n"].Report
+	if len(report.Samples) != 5 || report.Success != 5 || report.Samples[0].Reused {
+		t.Fatal(report)
+	}
+	for _, v := range report.Samples[1:] {
+		if !v.Reused {
+			t.Fatalf("expected reuse %+v", report)
+		}
+	}
+	r, _ := http.NewRequest("GET", target, nil)
+	cl := &http.Client{Transport: directStub(403), Timeout: time.Second}
+	get := func(want int) {
+		resp, e := s.outbound(cl, r, "feed")
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer resp.Body.Close()
+		io.Copy(io.Discard, resp.Body)
+		if resp.StatusCode != want {
+			t.Fatalf("got %d want %d", resp.StatusCode, want)
+		}
+	}
+	get(200)
+	cl.Transport = directStub(204)
+	get(200)
+	key := "n|http://192.0.2.4"
+	if ok, _ := p.prefer("n", key); !ok {
+		t.Fatal("missing route memory")
+	}
+	bad.Store(true)
+	for i := 0; i < 2; i++ {
+		if _, e := p.measure(ctx, n, target, 1); e == nil {
+			t.Fatal("false positive")
+		}
+	}
+	if _, down := p.prefer("n", key); !down {
+		t.Fatal("not marked down")
+	}
+	get(204)
+	bad.Store(false)
+	if _, e := p.measure(ctx, n, target, 1); e != nil {
+		t.Fatal(e)
+	}
+	get(200)
+	p.flush()
+	var fresh proxyManager
+	if e := fresh.load(path); e != nil {
+		t.Fatal(e)
+	}
+	if ok, down := fresh.prefer("n", key); !ok || down || fresh.stats["n"].Report.Success != 5 || fresh.stats["n"].Failed != 2 || len(fresh.failures) != 2 {
+		t.Fatal("restore", fresh.stats)
+	}
+	fresh.memory[key] = time.Now().Add(-time.Minute)
+	if ok, _ := fresh.prefer("n", key); ok {
+		t.Fatal("expired preference")
+	}
+	bad.Store(true)
+	get(204)
+	if ok, _ := p.prefer("n", key); ok {
+		t.Fatal("stale preference")
+	}
+}
+
+func TestProxyLimitAndURL(t *testing.T) {
+	p := &proxyManager{config: proxyConfig{Tuning: proxySettings{Limit: 1}}}
+	release, e := p.acquire(context.Background(), "a")
+	if e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, e = p.acquire(ctx, "a"); e == nil {
+		t.Fatal("exceeded limit")
+	}
+	release()
+	p.config.Tuning.Limit = 2
+	one, _ := p.acquire(context.Background(), "a")
+	two, _ := p.acquire(context.Background(), "a")
+	p.config.Tuning.Limit = 1
+	one()
+	if _, err := p.acquire(ctx, "a"); err == nil {
+		t.Fatal("reduced capacity ignored")
+	}
+	two()
+	for _, target := range []string{"http://[::1]/", "http://127.0.0.1", "http://169.254.169.254", "http://localhost/", "https://user:pass@example.org", "http://example.org:8080", "http://example.org/?secret=1", "file:///tmp/test"} {
+		if checkProbeURL(target) == nil {
+			t.Fatal(target)
+		}
 	}
 }
