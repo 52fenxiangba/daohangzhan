@@ -75,7 +75,7 @@
           <span class="col-cat">{{.SourceName}}</span>
           <span class="col-title">
             <font>{{.Badge}}</font>
-            {{if .AutoCrawled}}<span class="u-auto-tag">采集</span>{{end}}
+            {{if .Pinned}}<span class="u-auto-tag">置顶</span>{{end}}{{if .Recommended}}<span class="u-auto-tag">推荐</span>{{end}}{{if .Hot}}<span class="u-auto-tag">热门</span>{{end}}{{if .AutoCrawled}}<span class="u-auto-tag">采集</span>{{end}}
             {{if .ExternalURL}}
             <a href="/html/update/{{.Kind}}/{{.ID}}.html" title="{{.Title}}">{{.Title}}</a>
             {{else}}

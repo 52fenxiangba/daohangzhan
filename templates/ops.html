@@ -1,6 +1,6 @@
 {{define "ops"}}
 <nav class="adm-slot-tabs" id="opsTabs">
-<button data-view="layout">首页编排</button><button data-view="quick">快速编辑与批量修改</button><button data-view="import">导入与查重</button><button data-view="category">分类与 SEO</button><button data-view="trash">回收站</button><button data-view="backup">数据快照</button><button data-view="audit">操作日志</button></nav>
+<button data-view="layout">首页编排</button><button data-view="quick">快速编辑与批量修改</button><button data-view="import">导入与查重</button><button data-view="category">分类与 SEO</button><button data-view="editorial">采集统计与审核</button><button data-view="trash">回收站</button><button data-view="backup">数据快照</button><button data-view="audit">操作日志</button></nav>
 <section class="adm-panel" data-page="layout">
 <h2>首页编排</h2><p>拖动模块调整同一栏的顺序。数量为 0 时使用默认值。保存后刷新预览。</p>
 <form method="post" action="{{.AdminBase}}/ops">{{template "opsToken" .}}<input type="hidden" name="action" value="layout">
@@ -23,6 +23,14 @@
 <h3>同域名站点 · {{len .Ops.Duplicates}} 条</h3>{{range .Ops.Duplicates}}<p><a href="{{$.AdminBase}}/sites?edit={{.ID}}">{{.Name}} · {{.URL}}</a></p>{{else}}暂无重复{{end}}</section>
 <section class="adm-panel" data-page="category"><h2>二级分类与 SEO</h2><p>隐藏后从首页与分类导航中移除，保留站点详情和已有推荐。</p>
 {{range $c:=.Categories}}<form method="post" class="op-line">{{template "opsToken" $}}<input type="hidden" name="view" value="category"><input type="hidden" name="action" value="category"><input type="hidden" name="id" value="{{$c.ID}}"><strong>{{$c.Name}}</strong><select name="parent"><option value="0">一级分类</option>{{range $.Categories}}{{if and (ne .ID $c.ID) (eq .ParentID 0)}}<option value="{{.ID}}" {{if eq .ID $c.ParentID}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}</select><input name="title" placeholder="SEO 标题" value="{{.SEOTitle}}"><input name="keywords" placeholder="关键词" value="{{.SEOKeywords}}"><input class="op-wide" name="desc" placeholder="描述" value="{{.SEODescription}}"><label><input name="hidden" type="checkbox" {{if .Hidden}}checked{{end}}>隐藏</label><button>保存</button></form>{{end}}</section>
+<section class="adm-panel" data-page="editorial"><h2>最近 30 个采集日</h2>
+<table class="adm-table"><tr><th>日期</th><th>执行</th><th>成功率</th><th>新增</th></tr>{{range .Ops.Daily}}<tr><td>{{.Date}}</td><td>{{.Runs}}</td><td>{{.Rate}}</td><td>{{.Added}}</td></tr>{{end}}</table>
+<h3>文章审核与维护 · 待审核优先</h3>
+<form><input type="hidden" name="view" value="editorial"><input name="q" placeholder="搜索文章" value="{{.Ops.Query}}"><button>筛选</button></form>
+<form method="post">{{template "opsToken" .}}<input type="hidden" name="action" value="editorial"><input type="hidden" name="view" value="editorial">
+<select name="task"><option value="publish">通过并发布</option><option value="hold">转待审核</option><option value="pin">切换置顶</option><option value="recommend">切换推荐</option><option value="hot">切换热门</option><option value="check">检查原链接</option><option value="refresh">重新抓取全文</option></select>
+<label><input name="overwrite" type="checkbox" value="yes">确认覆盖所选正文</label><button>执行所选操作</button>
+<table class="adm-table"><tr><th>选择</th><th>标题</th><th>状态</th><th>原文检查</th></tr>{{range .Ops.Editorial}}<tr><td><input type="checkbox" name="article" value="{{.ID}}"></td><td><a href="{{$.AdminBase}}/content?edit_art={{.ID}}">{{.Title}}</a> {{if .ExternalURL}}<a target="_blank" rel="noopener" href="{{.ExternalURL}}">原文</a>{{end}}</td><td>{{if .Pending}}待审核{{else}}已发布{{end}} {{if .Pinned}}置顶{{end}} {{if .Hot}}热门{{end}} {{if .Recommended}}推荐{{end}}</td><td>{{.CheckStatus}}</td></tr>{{end}}</table></form></section>
 <section class="adm-panel" data-page="trash"><h2>回收站 · {{len .Ops.Trash}}</h2>{{range .Ops.Trash}}<form method="post" class="op-line">{{template "opsToken" $}}<input type="hidden" name="view" value="trash"><input type="hidden" name="action" value="undelete"><input type="hidden" name="id" value="{{.ID}}">{{.Name}} · {{.URL}}<button>还原到原分类</button></form>{{else}}暂无已删除站点{{end}}</section>
 <section class="adm-panel" data-page="backup"><h2>数据快照</h2><p>每天自动保留最近 30 份日备份，手动快照单独保存。仅包含数据库，媒体文件需另行备份。恢复前会自动创建快照，保留当前管理员登录信息和后台路径。</p>
 <form method="post">{{template "opsToken" .}}<input type="hidden" name="view" value="backup"><button name="action" value="snapshot">立即备份</button></form>

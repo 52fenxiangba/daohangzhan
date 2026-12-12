@@ -202,7 +202,7 @@ func (c *CrawlerService) runDueSources(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if !src.Enabled {
+		if !src.Enabled || !src.inWindow(now) {
 			continue
 		}
 		due := src.NextCrawlAt == ""
@@ -259,6 +259,14 @@ func (c *CrawlerService) CrawlSourceNow(ctx context.Context, id int, trigger str
 
 	start := time.Now()
 	items, detectedMode, err := c.fetchAndParse(ctx, src)
+	for attempt := 0; err != nil && attempt < src.Retries; attempt++ {
+		select {
+		case <-ctx.Done():
+			return CrawlLog{}, ctx.Err()
+		case <-time.After(time.Second << attempt):
+		}
+		items, detectedMode, err = c.fetchAndParse(ctx, src)
+	}
 	durationMs := time.Since(start).Milliseconds()
 	if err != nil {
 		c.store.RecordCrawlResult(id, trigger, detectedMode, 0, 0, 0, durationMs, err)
@@ -571,7 +579,7 @@ func applyFilters(src CrawlSource, items []CrawledItem, existingFP map[string]bo
 			fp = articleFingerprint(out[i].URL, src.Name, out[i].Title)
 			out[i].Fingerprint = fp
 		}
-		titleFP := articleFingerprint("", src.Name, out[i].Title)
+		titleFP := articleFingerprint("", "", src.rewrite(out[i].Title))
 		if existingFP[fp] || existingFP[titleFP] {
 			out[i].Duplicate = true
 		}
@@ -1076,7 +1084,15 @@ func (c *CrawlerService) FetchArticleLocalMirror(ctx context.Context, art Articl
 	pageStr := string(body)
 
 	rawBody := extractArticleBodyHTML(pageStr)
-	safeHTML = sanitizeAndMirrorImages(ctx, rawBody, finalURL, media)
+	var source CrawlSource
+	if c.store != nil && art.SourceID > 0 {
+		source, _ = c.store.CrawlSourceByID(art.SourceID)
+	}
+	if source.ImageMode == "remote" {
+		media = nil
+	}
+	ctx = context.WithValue(ctx, imagePolicy{}, source.ImageMode)
+	safeHTML = source.rewriteHTML(sanitizeAndMirrorImages(ctx, rawBody, finalURL, media))
 	plain := cleanText(safeHTML)
 	if len([]rune(plain)) < 20 {
 		if m := reMetaDesc.FindStringSubmatch(pageStr); len(m) >= 2 {

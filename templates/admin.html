@@ -1050,6 +1050,12 @@
 
       <form method="post" action="{{$.AdminBase}}/crawler/sources/save" class="adm-form-grid" id="crawlerSourceForm">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label>每日采集开始（留空为全天）<input type="time" name="start_at" value="{{with .EditSource}}{{.StartAt}}{{end}}"></label>
+        <label>结束（可跨午夜）<input type="time" name="end_at" value="{{with .EditSource}}{{.EndAt}}{{end}}"></label>
+        <label>失败重试次数<input type="number" min="0" max="3" name="retries" value="{{with .EditSource}}{{.Retries}}{{else}}1{{end}}"></label>
+        <label>图片转存<select name="image_mode"><option value="">跟随系统 R2 设置</option><option value="local" {{with .EditSource}}{{if eq .ImageMode "local"}}selected{{end}}{{end}}>仅本地</option><option value="remote" {{with .EditSource}}{{if eq .ImageMode "remote"}}selected{{end}}{{end}}>引用原图</option></select></label>
+        <label>采集后待审核<input type="checkbox" name="review" {{with .EditSource}}{{if .Review}}checked{{end}}{{end}}></label>
+        <label>标题与正文替换，每行一条<textarea name="replace_rules" placeholder="旧词=>新词">{{with .EditSource}}{{.ReplaceRules}}{{end}}</textarea></label>
         <input type="hidden" name="id" value="{{if .EditSource}}{{.EditSource.ID}}{{else}}0{{end}}">
 
         <label>资源站点名称 *

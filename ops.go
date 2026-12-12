@@ -111,6 +111,8 @@ func (s *Store) visible(id int) bool {
 }
 
 type OpsData struct {
+	Daily                      []DailyCrawl
+	Editorial                  []Article
 	Blocks                     []HomeBlock
 	Trash, Duplicates, Matches []Site
 	Audit, Backups             []string
@@ -232,6 +234,13 @@ func (a *App) ops(w http.ResponseWriter, r *http.Request) {
 		o.Slots[slot] = s.SitesByHomeSlot(slot)
 	}
 	s.mu.RLock()
+	o.Daily = append([]DailyCrawl(nil), s.data.Daily...)
+	for _, art := range s.data.Articles {
+		if o.Query == "" || strings.Contains(strings.ToLower(art.Title), strings.ToLower(o.Query)) {
+			o.Editorial = append(o.Editorial, art)
+		}
+	}
+	sort.SliceStable(o.Editorial, func(i, j int) bool { return o.Editorial[i].Pending && !o.Editorial[j].Pending })
 	o.Trash = append([]Site(nil), s.data.Trash...)
 	o.Audit = append([]string(nil), s.data.Audit...)
 	counts := map[string]int{}
@@ -255,6 +264,9 @@ func (a *App) applyOps(r *http.Request) (string, error) {
 	act := f("action")
 	id := num(f("id"))
 	cat := num(f("cat"))
+	if act == "editorial" {
+		return a.articleActions(r)
+	}
 	if act == "import" {
 		return a.importSites(r, cat)
 	}

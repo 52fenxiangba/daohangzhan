@@ -145,7 +145,7 @@ func (m *MediaStorageService) UploadBytes(ctx context.Context, data []byte, _ st
 	}
 
 	var r2Err string
-	if r2Configured(cfg) {
+	if ctx.Value(imagePolicy{}) != "local" && r2Configured(cfg) {
 		prefix := strings.Trim(strings.TrimSpace(cfg.KeyPrefix), "/")
 		if prefix == "" {
 			prefix = "nav-media"
@@ -213,7 +213,9 @@ func (m *MediaStorageService) MirrorImageURL(ctx context.Context, rawURL, refere
 	}
 
 	m.mu.Lock()
-	if cached, ok := m.urlCache[u.String()]; ok {
+	mode, _ := ctx.Value(imagePolicy{}).(string)
+	key := mode + "|" + u.String()
+	if cached, ok := m.urlCache[key]; ok {
 		m.mu.Unlock()
 		return cached, nil
 	}
@@ -273,7 +275,7 @@ func (m *MediaStorageService) MirrorImageURL(ctx context.Context, rawURL, refere
 	if len(m.urlCache) > 2000 {
 		m.urlCache = make(map[string]UploadResult)
 	}
-	m.urlCache[u.String()] = res
+	m.urlCache[key] = res
 	m.mu.Unlock()
 	return res, nil
 }

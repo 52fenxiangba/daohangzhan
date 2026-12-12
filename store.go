@@ -110,25 +110,27 @@ type SoftwareItem struct {
 
 // Article 表示资源更新列表或新鲜趣事图文。
 type Article struct {
-	ID          int    `json:"id"`
-	Kind        int    `json:"kind"` // 1=新鲜趣事/活动资讯, 2=实用软件文章, 3=第三方资源线报
-	Badge       string `json:"badge"`
-	SourceName  string `json:"source_name"`
-	Title       string `json:"title"`
-	Date        string `json:"date"`
-	FullTime    string `json:"full_time"`
-	IsNew       bool   `json:"is_new"`
-	URL         string `json:"url"`
-	CoverClass  string `json:"cover_class"`
-	CoverLabel  string `json:"cover_label"`
-	Summary     string `json:"summary"`
-	Content     string `json:"content"`
-	ContentHTML string `json:"content_html,omitempty"`
-	Views       int    `json:"views"`
-	SourceID    int    `json:"source_id,omitempty"`
-	ExternalURL string `json:"external_url,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	AutoCrawled bool   `json:"auto_crawled,omitempty"`
+	Pending, Pinned, Hot, Recommended bool
+	CheckStatus                       string
+	ID                                int    `json:"id"`
+	Kind                              int    `json:"kind"` // 1=新鲜趣事/活动资讯, 2=实用软件文章, 3=第三方资源线报
+	Badge                             string `json:"badge"`
+	SourceName                        string `json:"source_name"`
+	Title                             string `json:"title"`
+	Date                              string `json:"date"`
+	FullTime                          string `json:"full_time"`
+	IsNew                             bool   `json:"is_new"`
+	URL                               string `json:"url"`
+	CoverClass                        string `json:"cover_class"`
+	CoverLabel                        string `json:"cover_label"`
+	Summary                           string `json:"summary"`
+	Content                           string `json:"content"`
+	ContentHTML                       string `json:"content_html,omitempty"`
+	Views                             int    `json:"views"`
+	SourceID                          int    `json:"source_id,omitempty"`
+	ExternalURL                       string `json:"external_url,omitempty"`
+	Fingerprint                       string `json:"fingerprint,omitempty"`
+	AutoCrawled                       bool   `json:"auto_crawled,omitempty"`
 }
 
 // FooterLink 表示页脚可配置的导航链接。
@@ -164,25 +166,28 @@ type ResourceChannel struct {
 
 // CrawlSource 表示参考 AIHOT 模式的文章资源自动抓取信源配置与监控状态。
 type CrawlSource struct {
-	ID               int    `json:"id"`
-	Name             string `json:"name"`
-	Kind             string `json:"kind"` // "auto" | "rss" | "web_list" | "json_list"
-	URL              string `json:"url"`
-	TargetKind       int    `json:"target_kind"` // 3=资源更新线报 | 1=活动资讯
-	Badge            string `json:"badge"`
-	IntervalMin      int    `json:"interval_min"`
-	MaxItems         int    `json:"max_items"`
-	IncludeKeywords  string `json:"include_keywords,omitempty"`
-	ExcludeKeywords  string `json:"exclude_keywords,omitempty"`
-	HTMLSelector     string `json:"html_selector,omitempty"`
-	LinkPattern      string `json:"link_pattern,omitempty"`
-	DailyOnly        bool   `json:"daily_only,omitempty"`
-	JSONItemsPath    string `json:"json_items_path,omitempty"`
-	JSONTitleField   string `json:"json_title_field,omitempty"`
-	JSONLinkField    string `json:"json_link_field,omitempty"`
-	JSONSummaryField string `json:"json_summary_field,omitempty"`
-	Enabled          bool   `json:"enabled"`
-	IconURL          string `json:"icon_url,omitempty"`
+	StartAt, EndAt, ReplaceRules, ImageMode string
+	Retries                                 int
+	Review                                  bool
+	ID                                      int    `json:"id"`
+	Name                                    string `json:"name"`
+	Kind                                    string `json:"kind"` // "auto" | "rss" | "web_list" | "json_list"
+	URL                                     string `json:"url"`
+	TargetKind                              int    `json:"target_kind"` // 3=资源更新线报 | 1=活动资讯
+	Badge                                   string `json:"badge"`
+	IntervalMin                             int    `json:"interval_min"`
+	MaxItems                                int    `json:"max_items"`
+	IncludeKeywords                         string `json:"include_keywords,omitempty"`
+	ExcludeKeywords                         string `json:"exclude_keywords,omitempty"`
+	HTMLSelector                            string `json:"html_selector,omitempty"`
+	LinkPattern                             string `json:"link_pattern,omitempty"`
+	DailyOnly                               bool   `json:"daily_only,omitempty"`
+	JSONItemsPath                           string `json:"json_items_path,omitempty"`
+	JSONTitleField                          string `json:"json_title_field,omitempty"`
+	JSONLinkField                           string `json:"json_link_field,omitempty"`
+	JSONSummaryField                        string `json:"json_summary_field,omitempty"`
+	Enabled                                 bool   `json:"enabled"`
+	IconURL                                 string `json:"icon_url,omitempty"`
 
 	// 监控与健康状态
 	DetectedMode     string `json:"detected_mode,omitempty"`
@@ -370,6 +375,7 @@ type DashboardStats struct {
 
 // StoreData 为 JSON 文件持久化的完整数据结构。
 type StoreData struct {
+	Daily               []DailyCrawl
 	Trash               []Site
 	Audit               []string
 	LastBackup          string
@@ -2630,6 +2636,12 @@ func parseArticleSortTime(raw string) time.Time {
 
 func sortArticlesByNewest(list []Article) {
 	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].Pinned != list[j].Pinned {
+			return list[i].Pinned
+		}
+		if list[i].Recommended != list[j].Recommended {
+			return list[i].Recommended
+		}
 		ti := parseArticleSortTime(list[i].FullTime)
 		tj := parseArticleSortTime(list[j].FullTime)
 		if !ti.Equal(tj) {
@@ -2644,7 +2656,7 @@ func (s *Store) Articles(kind int) []Article {
 	defer s.mu.RUnlock()
 	var out []Article
 	for _, item := range s.data.Articles {
-		if kind > 0 && item.Kind != kind {
+		if item.Pending || kind > 0 && item.Kind != kind {
 			continue
 		}
 		out = append(out, item)
@@ -2667,7 +2679,7 @@ func (s *Store) LocalArticles() []Article {
 	}
 	var out []Article
 	for _, item := range s.data.Articles {
-		if item.AutoCrawled || item.ExternalURL != "" {
+		if item.Pending || item.AutoCrawled || item.ExternalURL != "" {
 			continue
 		}
 		if localCh[item.SourceName] || localCh[item.Badge] {
@@ -3126,6 +3138,16 @@ func (s *Store) SaveCrawlSource(src CrawlSource) (CrawlSource, error) {
 			src.Badge = "第三方"
 		}
 	}
+	if src.Retries < 0 || src.Retries > 3 || len(src.ReplaceRules) > 4096 {
+		return CrawlSource{}, errors.New("重试最多 3 次，替换规则最多 4096 字节")
+	}
+	if src.StartAt != "" || src.EndAt != "" {
+		for _, v := range []string{src.StartAt, src.EndAt} {
+			if t, err := time.Parse("15:04", v); err != nil || t.Format("15:04") != v {
+				return CrawlSource{}, errors.New("请同时填写有效的起止时间")
+			}
+		}
+	}
 	if src.IntervalMin < 5 {
 		src.IntervalMin = 30
 	}
@@ -3234,7 +3256,7 @@ func (s *Store) ExistingArticleFingerprints() map[string]bool {
 		if art.ExternalURL != "" {
 			fps[articleFingerprint(art.ExternalURL, art.SourceName, art.Title)] = true
 		}
-		fps[articleFingerprint("", art.SourceName, art.Title)] = true
+		fps[articleFingerprint("", "", art.Title)] = true
 	}
 	return fps
 }
@@ -3255,7 +3277,7 @@ func (s *Store) IngestCrawledArticles(src CrawlSource, items []CrawledItem) (add
 		if art.ExternalURL != "" {
 			fps[articleFingerprint(art.ExternalURL, art.SourceName, art.Title)] = true
 		}
-		fps[articleFingerprint("", art.SourceName, art.Title)] = true
+		fps[articleFingerprint("", "", art.Title)] = true
 	}
 
 	now := time.Now()
@@ -3271,7 +3293,12 @@ func (s *Store) IngestCrawledArticles(src CrawlSource, items []CrawledItem) (add
 		if fp == "" {
 			fp = articleFingerprint(item.URL, src.Name, item.Title)
 		}
-		titleFP := articleFingerprint("", src.Name, item.Title)
+		item.Title = src.rewrite(item.Title)
+		if item.Title == "" {
+			skipped++
+			continue
+		}
+		titleFP := articleFingerprint("", "", item.Title)
 		if fps[fp] || fps[titleFP] {
 			skipped++
 			continue
@@ -3316,7 +3343,7 @@ func (s *Store) IngestCrawledArticles(src CrawlSource, items []CrawledItem) (add
 			SourceID:    src.ID,
 			ExternalURL: item.URL,
 			Fingerprint: fp,
-			AutoCrawled: true,
+			AutoCrawled: true, Pending: src.Review,
 		}
 		newArticles = append(newArticles, art)
 		added++
@@ -3408,6 +3435,16 @@ func (s *Store) RecordCrawlResult(id int, trigger, detectedMode string, fetched,
 		Skipped:    skipped,
 		DurationMs: durationMs,
 		Message:    msg,
+	}
+	day := now.Format(time.DateOnly)
+	if len(s.data.Daily) == 0 || s.data.Daily[0].Date != day {
+		s.data.Daily = cut(append([]DailyCrawl{{Date: day}}, s.data.Daily...), 30)
+	}
+	stat := &s.data.Daily[0]
+	stat.Runs++
+	stat.Added += added
+	if crawlErr == nil {
+		stat.OK++
 	}
 	s.data.CrawlLogs = append([]CrawlLog{entry}, s.data.CrawlLogs...)
 	if len(s.data.CrawlLogs) > 40 {

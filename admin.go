@@ -2120,7 +2120,7 @@ func crawlSourceFromForm(r *http.Request) CrawlSource {
 	maxItems, _ := strconv.Atoi(r.FormValue("max_items"))
 	enabled := r.FormValue("enabled") == "1" || r.FormValue("enabled") == "on" || r.FormValue("enabled") == "true"
 	dailyOnly := r.FormValue("daily_only") == "1" || r.FormValue("daily_only") == "on" || r.FormValue("daily_only") == "true"
-	return CrawlSource{
+	return CrawlSource{StartAt: r.FormValue("start_at"), EndAt: r.FormValue("end_at"), Retries: num(r.FormValue("retries")), Review: r.FormValue("review") == "on", ReplaceRules: strings.TrimSpace(r.FormValue("replace_rules")), ImageMode: r.FormValue("image_mode"),
 		ID:               id,
 		Name:             r.FormValue("name"),
 		Kind:             r.FormValue("kind"),

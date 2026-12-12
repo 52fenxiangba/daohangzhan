@@ -787,7 +787,7 @@ func (a *App) handleUpdateDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	art, ok := a.store.ArticleByID(kind, id)
-	if !ok {
+	if !ok || art.Pending {
 		http.NotFound(w, r)
 		return
 	}
@@ -828,7 +828,7 @@ func (a *App) handleArticleGo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	art, ok := a.store.ArticleByID(0, id)
-	if !ok {
+	if !ok || art.Pending {
 		http.NotFound(w, r)
 		return
 	}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestOperations(t *testing.T) {
@@ -61,5 +62,52 @@ func TestOperations(t *testing.T) {
 	}
 	if _, e := os.Stat(s.filePath); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestEditorialReview(t *testing.T) {
+	a, s, h := newTestApp(t)
+	src := CrawlSource{ID: 9, Name: "源甲", TargetKind: 3, Review: true, StartAt: "22:00", EndAt: "07:00", ReplaceRules: "原文=>新标题"}
+	if !src.inWindow(time.Date(2026, 1, 1, 23, 1, 1, 0, time.Local)) || src.inWindow(time.Date(2026, 1, 1, 12, 1, 1, 0, time.Local)) {
+		t.Fatal("跨日时段")
+	}
+	if src.rewriteHTML("<p>原文</p>") != "<p>新标题</p>" {
+		t.Fatal("替换")
+	}
+	item := CrawledItem{Title: "原文", URL: "https://alpha.example/test"}
+	n, _, err := s.IngestCrawledArticles(src, []CrawledItem{item})
+	if n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	src.Name = "源乙"
+	item.URL = "https://beta.example/test"
+	n, _, err = s.IngestCrawledArticles(src, []CrawledItem{item})
+	if n != 0 || err != nil {
+		t.Fatal("跨来源去重")
+	}
+	var id int
+	for _, p := range s.data.Articles {
+		if p.Title == "新标题" && p.Pending {
+			id = p.ID
+		}
+	}
+	if id == 0 {
+		t.Fatal("审核")
+	}
+	for _, p := range []string{"/html/update/3/%d.html", "/article-go/%d"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", fmt.Sprintf(p, id), nil))
+		if w.Code != 404 {
+			t.Fatal(w.Code)
+		}
+	}
+	r := httptest.NewRequest("POST", "/", nil)
+	r.Form = url.Values{"article": {fmt.Sprint(id)}, "task": {"publish"}}
+	if _, err = a.articleActions(r); err != nil {
+		t.Fatal(err)
+	}
+	art, _ := s.ArticleByID(0, id)
+	if art.Pending {
+		t.Fatal("发布失败")
 	}
 }
