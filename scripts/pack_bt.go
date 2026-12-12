@@ -253,6 +253,9 @@ func collectSharedEntries(rootDir string) ([]archiveEntry, error) {
 		if err != nil {
 			return err
 		}
+		if strings.HasPrefix(d.Name(), "proxy-private.") {
+			return nil
+		}
 		if d.IsDir() && (path == filepath.Join(dataRoot, "favicons") || path == filepath.Join(dataRoot, "snapshots")) {
 			return filepath.SkipDir
 		}

@@ -94,6 +94,7 @@ func (am *AdminAuth) Delete(sid string) {
 
 // AdminPageData 为后台管理模板渲染上下文。
 type AdminPageData struct {
+	Proxy       proxyView
 	Ops         OpsData
 	Title       string
 	AppVersion  string
@@ -153,6 +154,8 @@ type AdminPageData struct {
 }
 
 func (a *App) registerAdminRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /admin/proxy", a.proxyAdmin)
+	mux.HandleFunc("POST /admin/proxy", a.proxyAdmin)
 	mux.HandleFunc("GET /admin/ops", a.ops)
 	mux.HandleFunc("POST /admin/ops", a.ops)
 	mux.HandleFunc("GET /admin/login", a.handleAdminLoginGet)
@@ -2031,7 +2034,7 @@ func crawlSourceFromForm(r *http.Request) CrawlSource {
 	maxItems, _ := strconv.Atoi(r.FormValue("max_items"))
 	enabled := r.FormValue("enabled") == "1" || r.FormValue("enabled") == "on" || r.FormValue("enabled") == "true"
 	dailyOnly := r.FormValue("daily_only") == "1" || r.FormValue("daily_only") == "on" || r.FormValue("daily_only") == "true"
-	return CrawlSource{StartAt: r.FormValue("start_at"), EndAt: r.FormValue("end_at"), Retries: num(r.FormValue("retries")), Review: r.FormValue("review") == "on", ReplaceRules: strings.TrimSpace(r.FormValue("replace_rules")), ImageMode: r.FormValue("image_mode"),
+	return CrawlSource{ProxyRoute: r.FormValue("proxy_route"), StartAt: r.FormValue("start_at"), EndAt: r.FormValue("end_at"), Retries: num(r.FormValue("retries")), Review: r.FormValue("review") == "on", ReplaceRules: strings.TrimSpace(r.FormValue("replace_rules")), ImageMode: r.FormValue("image_mode"),
 		ID:               id,
 		Name:             r.FormValue("name"),
 		Kind:             r.FormValue("kind"),
@@ -2060,6 +2063,7 @@ func (a *App) handleAdminCrawler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := a.baseAdminData(r, sess, "crawler", "资源抓取监控 (AIHOT模式) - 技术导航后台")
+	data.Proxy = a.store.proxies.view("")
 	data.CrawlSources = a.store.CrawlSources()
 	data.CrawlLogs = a.store.CrawlLogs()
 	if editID, _ := strconv.Atoi(r.URL.Query().Get("edit")); editID > 0 {
@@ -2082,7 +2086,7 @@ func (a *App) handleAdminCrawlerSave(w http.ResponseWriter, r *http.Request) {
 	}
 	if src.IconURL == "" && isSafeHTTPURL(src.URL) {
 		go func(srcID int, target string) {
-			if remoteURL, _, ferr := a.favicon.ResolveRemoteIconURL(target, false); ferr == nil && isSafeHTTPURL(remoteURL) {
+			if remoteURL, _, ferr := a.favicon.forSource(src).ResolveRemoteIconURL(target, false); ferr == nil && isSafeHTTPURL(remoteURL) {
 				_ = a.store.UpdateCrawlSourceIconURL(srcID, remoteURL)
 			}
 		}(src.ID, src.URL)
@@ -2101,7 +2105,7 @@ func (a *App) handleAdminCrawlerRefreshIcon(w http.ResponseWriter, r *http.Reque
 		a.adminRedirect(w, r, "/admin/crawler", "", "资源抓取信源不存在")
 		return
 	}
-	remoteURL, _, err := a.favicon.ResolveRemoteIconURL(src.URL, true)
+	remoteURL, _, err := a.favicon.forSource(src).ResolveRemoteIconURL(src.URL, true)
 	if err != nil {
 		_ = a.store.UpdateCrawlSourceIconURL(id, "")
 		a.adminRedirect(w, r, "/admin/crawler", "未能获取到「"+src.Name+"」的远程 ICO，将自动显示短字图标", "")
@@ -2275,7 +2279,7 @@ func parseAdminTemplates() (map[string]*template.Template, error) {
 	names := []string{"admin_login.html", "admin.html"}
 	out := make(map[string]*template.Template, len(names))
 	for _, n := range names {
-		t, err := template.New(n).Funcs(funcs).ParseFS(embeddedFS, "templates/"+n, "templates/ops.html")
+		t, err := template.New(n).Funcs(funcs).ParseFS(embeddedFS, "templates/"+n, "templates/ops.html", "templates/proxy.html")
 		if err != nil {
 			return nil, err
 		}

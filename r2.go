@@ -237,7 +237,7 @@ func (m *MediaStorageService) MirrorImageURL(ctx context.Context, rawURL, refere
 			req.Header.Set("Referer", ref)
 		}
 
-		resp, err := m.client.Do(req)
+		resp, err := m.store.outbound(m.client, req, "image")
 		if err != nil {
 			lastErr = err
 			continue

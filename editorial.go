@@ -86,7 +86,8 @@ func (a *App) articleActions(r *http.Request) (string, error) {
 			summary, body := "", ""
 			var err error
 			if act == "check" {
-				_, _, _, err = a.crawler.fetchRaw(ctx, art.ExternalURL, 8*time.Second)
+				src, _ := s.CrawlSourceByID(art.SourceID)
+				_, _, _, err = a.crawler.fetchRaw(withRoute(ctx, "article", src.ProxyRoute), art.ExternalURL, 8*time.Second)
 			} else {
 				summary, body, err = a.crawler.FetchArticleLocalMirror(ctx, art, a.media)
 			}

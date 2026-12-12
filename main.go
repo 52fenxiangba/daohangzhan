@@ -335,11 +335,16 @@ func newApp(store *Store) (*App, error) {
 		mediaDir = filepath.Join(filepath.Dir(store.filePath), "media")
 		sitemapPath = filepath.Join(filepath.Dir(store.filePath), "sitemap.xml")
 	}
+	if e := store.proxies.load(store.filePath); e != nil {
+		return nil, e
+	}
+	fav := NewFaviconService(false)
+	fav.store = store
 	return &App{
 		store:          store,
 		captcha:        NewCaptchaManager(),
 		adminAuth:      NewAdminAuth(),
-		favicon:        NewFaviconService(false),
+		favicon:        fav,
 		crawler:        NewCrawlerService(store, false),
 		media:          NewMediaStorageService(mediaDir, store, false),
 		sitemap:        NewSitemapService(store, sitemapPath),

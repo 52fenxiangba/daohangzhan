@@ -202,6 +202,35 @@ func simplifyMonitorErr(err error) string {
 
 // InspectSite 检测单个站点链接是否存活，并按需抓取 SEO 副标题与简介。
 func (m *SiteMonitorService) InspectSite(ctx context.Context, site Site, fetchMeta, forceMeta bool) SiteMonitorUpdate {
+
+	module := "monitor"
+	if choice, _ := ctx.Value(routeKey{}).(routeChoice); choice.module == "seo" {
+		module = "seo"
+	}
+	route := m.store.proxyConfig().Routes[module]
+	if !strings.HasPrefix(route, "dual:") {
+		return m.inspectRoute(withRoute(ctx, module, route), site, fetchMeta, forceMeta)
+	}
+	results := make(chan SiteMonitorUpdate, 1)
+	go func() {
+		results <- m.inspectRoute(withRoute(ctx, module, "only:"+strings.TrimPrefix(route, "dual:")), site, fetchMeta, forceMeta)
+	}()
+	direct := m.inspectRoute(withRoute(ctx, module, "direct"), site, fetchMeta, forceMeta)
+	proxy := <-results
+	label := func(u SiteMonitorUpdate) string {
+		if u.HTTPStatus > 0 {
+			return fmt.Sprint(u.HTTPStatus)
+		}
+		return u.LinkError
+	}
+	best := direct
+	if proxy.LinkStatus == "ok" && (direct.LinkStatus != "ok" || !direct.UpdateMeta && proxy.UpdateMeta) {
+		best = proxy
+	}
+	best.LineResults = "直连 " + label(direct) + " · 代理 " + label(proxy)
+	return best
+}
+func (m *SiteMonitorService) inspectRoute(ctx context.Context, site Site, fetchMeta, forceMeta bool) SiteMonitorUpdate {
 	nowStr := time.Now().Format("2006-01-02 15:04:05")
 	upd := SiteMonitorUpdate{
 		SiteID:        site.ID,
@@ -231,7 +260,7 @@ func (m *SiteMonitorService) InspectSite(ctx context.Context, site Site, fetchMe
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 
-	resp, err := m.client.Do(req)
+	resp, err := m.store.outbound(m.client, req, "monitor")
 	if err != nil {
 		upd.LinkStatus = "dead"
 		upd.LinkError = simplifyMonitorErr(err)
@@ -362,6 +391,9 @@ func (m *SiteMonitorService) StartBatchTask(mode string, catID int, siteIDs []in
 				defer wg.Done()
 				for s := range jobs {
 					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					if mode == "meta_missing" || mode == "meta_force" {
+						ctx = withRoute(ctx, "seo", "")
+					}
 					upd := m.InspectSite(ctx, s, fetchMeta, forceMeta)
 					cancel()
 					results <- upd

@@ -17,6 +17,7 @@
     </div>
     <nav class="adm-nav">
       <a href="{{$.AdminBase}}" class="adm-nav-link {{if eq .Section "dashboard"}}active{{end}}">控制台概览</a>
+      <a href="{{$.AdminBase}}/proxy" class="adm-nav-link {{if eq .Section "proxy"}}active{{end}}">代理管理</a>
       <a href="{{$.AdminBase}}/ops" class="adm-nav-link {{if eq .Section "ops"}}active{{end}}">运营中心 · 备份恢复</a>
       <a href="{{$.AdminBase}}/sites" class="adm-nav-link {{if eq .Section "sites"}}active{{end}}">站点管理 ({{.Stats.SiteCount}})</a>
       <a href="{{$.AdminBase}}/categories" class="adm-nav-link {{if eq .Section "categories"}}active{{end}}">分类管理 ({{.Stats.CategoryCount}})</a>
@@ -56,7 +57,7 @@
     {{if .OKMsg}}<div class="adm-alert adm-alert-ok">{{.OKMsg}}</div>{{end}}
     {{if .ErrMsg}}<div class="adm-alert adm-alert-err">{{.ErrMsg}}</div>{{end}}
 
-    {{if eq .Section "ops"}}{{template "ops" .}}{{else if eq .Section "dashboard"}}
+    {{if eq .Section "proxy"}}{{template "proxy" .}}{{else if eq .Section "ops"}}{{template "ops" .}}{{else if eq .Section "dashboard"}}
     <section class="adm-kpi-grid">
       <div class="adm-kpi-card"><span>收录站点总数</span><strong>{{.Stats.SiteCount}}</strong></div>
       <div class="adm-kpi-card"><span>导航分类数</span><strong>{{.Stats.CategoryCount}}</strong></div>
@@ -1050,6 +1051,7 @@
 
       <form method="post" action="{{$.AdminBase}}/crawler/sources/save" class="adm-form-grid" id="crawlerSourceForm">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label>信源线路（列表、原文、图片及 ICO）{{$route := ""}}{{with .EditSource}}{{$route = .ProxyRoute}}{{end}}<select name="proxy_route">{{template "proxyOptions" (.Proxy.Options "source" $route)}}</select></label>
         <label>每日采集开始（留空为全天）<input type="time" name="start_at" value="{{with .EditSource}}{{.StartAt}}{{end}}"></label>
         <label>结束（可跨午夜）<input type="time" name="end_at" value="{{with .EditSource}}{{.EndAt}}{{end}}"></label>
         <label>失败重试次数<input type="number" min="0" max="3" name="retries" value="{{with .EditSource}}{{.Retries}}{{else}}1{{end}}"></label>
@@ -1634,7 +1636,7 @@
                 <div class="adm-url-sub" style="max-width:420px;">副标题：{{.SubTitle}}</div>
               </td>
               <td>
-                {{if eq .LinkStatus "ok"}}
+                {{with .LineResults}}<div class="adm-url-sub">{{.}}</div>{{end}}{{if eq .LinkStatus "ok"}}
                 <span class="status-pill st-ok">正常 ({{.HTTPStatus}})</span>
                 {{else if eq .LinkStatus "dead"}}
                 <span class="status-pill st-err">失效{{if .HTTPStatus}} ({{.HTTPStatus}}){{end}}</span>

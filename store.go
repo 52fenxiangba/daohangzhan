@@ -68,7 +68,8 @@ type Site struct {
 	GoogleWeight  int              `json:"google_weight"`
 	Trend         []int            `json:"trend"`
 	TrendDate     string           `json:"trend_date,omitempty"`
-	SortOrder     int              `json:"sort_order,omitempty"`  // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
+	SortOrder     int              `json:"sort_order,omitempty"` // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
+	LineResults   string           `json:"line_results,omitempty"`
 	LinkStatus    string           `json:"link_status,omitempty"` // ""=未检测 | "ok" | "dead"
 	HTTPStatus    int              `json:"http_status,omitempty"`
 	LastCheckedAt string           `json:"last_checked_at,omitempty"`
@@ -78,6 +79,7 @@ type Site struct {
 
 // SiteMonitorUpdate 表示单个站点的存活检测与 SEO 元信息抓取回写结果。
 type SiteMonitorUpdate struct {
+	LineResults     string
 	SiteID          int
 	LinkStatus      string
 	HTTPStatus      int
@@ -167,6 +169,7 @@ type ResourceChannel struct {
 
 // CrawlSource 表示参考 AIHOT 模式的文章资源自动抓取信源配置与监控状态。
 type CrawlSource struct {
+	ProxyRoute                              string `json:"proxy_route,omitempty"`
 	StartAt, EndAt, ReplaceRules, ImageMode string
 	Retries                                 int
 	Review                                  bool
@@ -409,6 +412,7 @@ type StoreData struct {
 // Store 管理导航站的内存索引与 持久化存储。
 // 单进程独占数据目录，开启多个实例前须改用共享事务存储。
 type Store struct {
+	proxies      proxyManager
 	changedSites map[int]bool
 	backend      *sqliteStore
 	version      uint64
@@ -1656,6 +1660,7 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 					}
 				}
 				if strings.TrimSpace(site.URL) == strings.TrimSpace(old.URL) {
+					site.LineResults = old.LineResults
 					site.LinkStatus = old.LinkStatus
 					site.HTTPStatus = old.HTTPStatus
 					site.LastCheckedAt = old.LastCheckedAt
@@ -2151,6 +2156,7 @@ func (s *Store) ApplySiteMonitorResults(updates []SiteMonitorUpdate) (int, error
 			continue
 		}
 		if u.LinkStatus != "" {
+			s.data.Sites[i].LineResults = u.LineResults
 			s.data.Sites[i].LinkStatus = u.LinkStatus
 			s.data.Sites[i].HTTPStatus = u.HTTPStatus
 			s.data.Sites[i].LastCheckedAt = u.LastCheckedAt
@@ -3171,6 +3177,9 @@ func (s *Store) SaveCrawlSource(src CrawlSource) (CrawlSource, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.proxyConfig().valid("source", src.ProxyRoute) {
+		return CrawlSource{}, errors.New("代理节点不可用")
+	}
 	now := time.Now()
 	if src.ID > 0 {
 		for i := range s.data.CrawlSources {

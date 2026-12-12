@@ -170,7 +170,7 @@ func (a *App) checkBacklink(sub Submission) {
 	if base == "" {
 		return
 	}
-	body, _, final, err := a.crawler.fetchRaw(context.Background(), sub.Link, 8*time.Second)
+	body, _, final, err := a.crawler.fetchRaw(withRoute(context.Background(), "backlink", ""), sub.Link, 8*time.Second)
 	result := "未发现"
 	if err != nil {
 		result = "检查失败"

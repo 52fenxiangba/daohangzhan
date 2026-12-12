@@ -1,0 +1,48 @@
+{{define "proxyOptions"}}{{range .}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}}</option>{{end}}{{end}}
+{{define "proxy"}}
+<section class="adm-panel">
+<h2>代理节点 · {{len .Proxy.Nodes}}</h2>
+<p>默认直连。国内 SSH 隧道请填本机 127.0.0.1 和转发端口，无需开放公网端口。仅使用可信代理，公网明文代理可能泄露凭据。</p>
+<div style="overflow:auto">
+<table class="adm-table">
+<thead><tr><th>节点</th><th>连接地址</th><th>最近测试出口</th><th>请求 / 失败</th><th>最近响应</th><th>操作</th></tr></thead>
+<tbody>{{range .Proxy.Nodes}}<tr>
+<td><strong>{{.Name}}</strong> {{if .Enabled}}<span class="status-pill st-ok">启用</span>{{else}}已停用{{end}}</td>
+<td>{{.Kind}} · {{.Host}}:{{.Port}}</td>
+<td>{{or .Stat.IP "待测试"}}</td><td>{{.Stat.Requests}} / {{.Stat.Failed}}</td>
+<td>{{if .Stat.Last}}{{.Stat.LastMS}} ms<div class="adm-url-sub">{{.Stat.Last}}</div>{{else}}—{{end}}</td>
+<td><form method="post" action="{{$.AdminBase}}/proxy" class="adm-inline-form">{{template "opsToken" $}}
+<input type="hidden" name="id" value="{{.ID}}">
+{{if .Enabled}}<button class="adm-btn" name="action" value="test">测试出口</button>{{end}}
+<a class="adm-btn" href="{{$.AdminBase}}/proxy?edit={{.ID}}#node">编辑</a>
+<button class="adm-btn" name="action" value="delete" onclick="return confirm('确定删除此节点？')">删除</button></form></td>
+</tr>{{else}}<tr><td colspan="6">尚未添加节点。保存后先测试出口，再分配线路。</td></tr>{{end}}</tbody></table></div>
+<p class="adm-url-sub">统计本次运行期间的代理请求，包含出口测试。耗时计至响应头，HTTP 400 及以上或连接错误计为失败。编辑节点后计数重置。</p>
+</section>
+<section class="adm-panel" id="node">
+{{with .Proxy.Editing}}
+<h2>{{if .ID}}编辑节点 · {{.Name}}{{else}}添加节点{{end}}</h2>
+<form method="post" action="{{$.AdminBase}}/proxy" class="adm-form-grid">
+{{template "opsToken" $}}<input type="hidden" name="id" value="{{.ID}}">
+<label>节点名称<input name="name" required value="{{.Name}}" placeholder="国内 01"></label>
+<label>协议<select name="kind"><option value="socks5">SOCKS5</option><option value="http" {{if eq .Kind "http"}}selected{{end}}>HTTP</option></select></label>
+<label>代理 IP<input required name="host" value="{{.Host}}"></label>
+<label>端口<input type="number" required name="port" min="1" max="65535" value="{{.Port}}"></label>
+<label>代理账号<input name="user" autocomplete="off" value="{{.User}}"></label>
+<label>代理密码<input name="password" type="password" autocomplete="new-password" placeholder="{{if .HasPassword}}已设置，留空保留{{else}}无认证时请清空账号{{end}}"></label>
+<label><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}> 启用节点</label>
+{{if .HasPassword}}<label><input type="checkbox" name="clear"> 清除原密码（同时清空账号）</label>{{end}}
+<div><button class="adm-btn adm-btn-primary" name="action" value="save">保存节点</button> {{if .ID}}<a class="adm-btn" href="{{$.AdminBase}}/proxy">取消</a>{{end}}</div>
+</form>{{end}}
+</section>
+<section class="adm-panel">
+<h2>模块线路</h2>
+<p>连接错误、超时或 HTTP 403、408、429、451、5xx 会触发一次切换。双线路同时检测，任一路成功即视为可用。指定信源线路优先，R2 上传始终直连。</p>
+<form method="post" action="{{.AdminBase}}/proxy" class="adm-form-grid" id="proxyRules">{{template "opsToken" .}}
+{{range .Proxy.Rules}}<label>{{.Label}}<select name="{{.Key}}">{{template "proxyOptions" ($.Proxy.Options .Key .Route)}}</select></label>{{end}}
+<div><button class="adm-btn adm-btn-primary" name="action" value="routes">保存线路</button></div>
+</form>
+</section>
+<section class="adm-panel"><h2>代理异常 · 最近 50 条</h2>
+{{range .Proxy.Errors}}<p>{{.}}</p>{{else}}<p>本次运行暂无异常。</p>{{end}}</section>
+{{end}}

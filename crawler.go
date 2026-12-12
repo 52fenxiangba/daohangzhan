@@ -376,7 +376,7 @@ func (c *CrawlerService) fetchRaw(ctx context.Context, rawURL string, timeout ti
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 	req.Header.Set("Accept", "application/rss+xml, application/atom+xml, application/json, text/html, application/xml;q=0.9, */*;q=0.8")
 
-	resp, err := c.client.Do(req)
+	resp, err := c.store.outbound(c.client, req, "feed")
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -422,6 +422,7 @@ func decodeBodyToUTF8(body []byte, contentType string) []byte {
 }
 
 func (c *CrawlerService) fetchAndParse(ctx context.Context, src CrawlSource) ([]CrawledItem, string, error) {
+	ctx = withRoute(ctx, "feed", src.ProxyRoute)
 	body, _, finalURL, err := c.fetchRaw(ctx, src.URL, crawlHTTPTimeout)
 	if err != nil {
 		return nil, "", err
@@ -1084,6 +1085,11 @@ func (c *CrawlerService) FetchArticleLocalMirror(ctx context.Context, art Articl
 	if !isSafeHTTPURL(art.ExternalURL) {
 		return "", "", errors.New("缺少合法原文地址")
 	}
+	var source CrawlSource
+	if c.store != nil && art.SourceID > 0 {
+		source, _ = c.store.CrawlSourceByID(art.SourceID)
+	}
+	ctx = withRoute(ctx, "article", source.ProxyRoute)
 	body, _, finalURL, err := c.fetchRaw(ctx, art.ExternalURL, crawlHTTPTimeout)
 	if err != nil {
 		return "", "", err
@@ -1091,10 +1097,6 @@ func (c *CrawlerService) FetchArticleLocalMirror(ctx context.Context, art Articl
 	pageStr := string(body)
 
 	rawBody := extractArticleBodyHTML(pageStr)
-	var source CrawlSource
-	if c.store != nil && art.SourceID > 0 {
-		source, _ = c.store.CrawlSourceByID(art.SourceID)
-	}
 	if source.ImageMode == "remote" {
 		media = nil
 	}

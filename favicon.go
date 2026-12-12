@@ -41,6 +41,8 @@ type cachedIconEntry struct {
 
 // FaviconService 负责探测目标平台真实远程 favicon/icon URL（纯内存缓存，绝不保存 ICO 文件到本地磁盘）。
 type FaviconService struct {
+	store          *Store
+	route          string
 	allowPrivateIP bool
 	client         *http.Client
 
@@ -254,7 +256,10 @@ func (f *FaviconService) doBrowserGet(targetURL string, accept string, limit int
 	req.Header.Set("Accept", accept)
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 
-	resp, err := f.client.Do(req)
+	if f.route != "" {
+		req = req.WithContext(withRoute(req.Context(), "icon", f.route))
+	}
+	resp, err := f.store.outbound(f.client, req, "icon")
 	if err != nil {
 		return nil, "", "", 0, err
 	}
@@ -571,7 +576,7 @@ func (a *App) WarmupCrawlSources() {
 			if !isSafeHTTPURL(src.URL) {
 				continue
 			}
-			if remoteURL, _, err := a.favicon.ResolveRemoteIconURL(src.URL, true); err == nil && isSafeHTTPURL(remoteURL) {
+			if remoteURL, _, err := a.favicon.forSource(src).ResolveRemoteIconURL(src.URL, true); err == nil && isSafeHTTPURL(remoteURL) {
 				_ = a.store.UpdateCrawlSourceIconURL(src.ID, remoteURL)
 			}
 		}
@@ -612,4 +617,15 @@ func (a *App) WarmupSites(sites []Site) {
 			_ = a.store.UpdateSiteIconURLsBatch(resolved)
 		}
 	}()
+}
+
+func (f *FaviconService) forSource(src CrawlSource) *FaviconService {
+	if src.ProxyRoute == "" {
+		return f
+	}
+	svc := NewFaviconService(f.allowPrivateIP)
+	svc.store = f.store
+	svc.route = src.ProxyRoute
+	svc.client = f.client
+	return svc
 }
