@@ -3,7 +3,8 @@
   <section class="panel-box detail-hero-box">
     <div class="detail-left">
       <div class="detail-thumb" style="--accent: {{.Site.IconBg}};">
-        <span class="detail-ico-box"><img src="{{siteIconURL .Site}}" alt="{{.Site.Name}}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .Site}}';"></span>
+        {{if .Site.DetailImage}}<img class="site-detail-image" src="{{.Site.DetailImage}}" alt="{{.Site.Name}}" referrerpolicy="no-referrer" onerror="this.hidden=true;this.nextElementSibling.hidden=false">{{end}}
+        <div {{if .Site.DetailImage}}hidden{{end}}><span class="detail-ico-box"><img src="{{siteIconURL .Site}}" alt="{{.Site.Name}}" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .Site}}';"></span></div>
         <div class="thumb-name">{{.Site.Name}}</div>
         <div class="thumb-url">{{.Site.URL}}</div>
       </div>

@@ -134,6 +134,7 @@ func domain(raw string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(u.Hostname()), "www."), ".")
 }
 func (a *App) dispatch(mux *http.ServeMux, w http.ResponseWriter, r *http.Request) {
+	a.store.noteBot(r)
 	if r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/admin/") {
 		if c, e := r.Cookie("dhz_admin_sid"); e == nil {
 			if sess, ok := a.adminAuth.Get(c.Value); ok {

@@ -41,6 +41,7 @@ type Category struct {
 
 // Site 表示被收录的单个网址导航条目。
 type Site struct {
+	DetailImage   string           `json:"detail_image,omitempty"`
 	Expires       map[string]int64 `json:"slot_expiries,omitempty"`
 	ID            int              `json:"id"`
 	CategoryID    int              `json:"category_id"`
@@ -380,6 +381,8 @@ type DashboardStats struct {
 
 // StoreData 为 JSON 文件持久化的完整数据结构。
 type StoreData struct {
+	BotDays              []crawlerDay
+	ExcludedSites        map[int]bool
 	IndexKey, BaiduToken string
 	Traffic              []Traffic
 	Searches             map[string]int
@@ -1568,6 +1571,10 @@ func rollSiteTrend(site *Site, now time.Time) {
 }
 
 func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
+	site.DetailImage = strings.TrimSpace(site.DetailImage)
+	if site.DetailImage != "" && !isSafeAssetOrHTTPURL(site.DetailImage) {
+		return Site{}, errors.New("详情图片地址无效")
+	}
 	site.Name = strings.TrimSpace(site.Name)
 	site.URL = strings.TrimSpace(site.URL)
 	site.Desc = strings.TrimSpace(site.Desc)

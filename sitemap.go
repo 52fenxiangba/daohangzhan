@@ -122,6 +122,9 @@ func (sm *SitemapService) buildXML(base string) ([]byte, int) {
 		})
 	}
 	for _, s := range sm.store.SitesByCategory(0, "") {
+		if sm.store.excluded(s.ID) {
+			continue
+		}
 		items = append(items, urlItem{
 			Loc:        fmt.Sprintf("%s/html/ls/%d/%d.html", base, s.CategoryID, s.ID),
 			ChangeFreq: "weekly",

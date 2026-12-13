@@ -59,6 +59,7 @@ type CategoryRow struct {
 
 // PageData 为所有前台页面共享的模板渲染上下文。
 type PageData struct {
+	Listing     listing
 	HotWords    []string
 	Blocks      []HomeBlock
 	BlockTitle  string
@@ -375,6 +376,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /idea.html", a.handleIdeaGet)
 	mux.HandleFunc("POST /idea.html", a.handleIdeaPost)
 	mux.HandleFunc("GET /captcha", a.handleCaptcha)
+	mux.HandleFunc("GET /sitemap-index.xml", a.sitemapParts)
+	mux.HandleFunc("GET /sitemap/part/{part}", a.sitemapParts)
 	mux.HandleFunc("GET /sitemap.xml", a.handleSitemap)
 	mux.HandleFunc("GET /robots.txt", a.handleRobots)
 	mux.HandleFunc("GET /api/sites", a.handleAPISites)
@@ -441,6 +444,7 @@ func (a *App) render(w http.ResponseWriter, page string, data PageData) {
 	if page == "index.html" {
 		data = prepareHome(data)
 	}
+	a.structured(page, &data)
 	if data.Year == 0 {
 		data.Year = time.Now().Year()
 	}
@@ -610,7 +614,15 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 		}
 		title := fmt.Sprintf("%s分类导航 - 技术导航站", cur.Name)
 		desc := fmt.Sprintf("技术导航站%s分类精选站点目录，汇集高质量常用网址与实用资源。", cur.Name)
-		can := canonicalURL(r)
+		sites, pager := listPage(r, a.store.SitesByCategory(catID, q), 60, "q")
+		if pager.Page == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		if q != "" {
+			w.Header().Set("X-Robots-Tag", "noindex, follow")
+		}
+		can := pager.Canonical
 		catCounts := a.store.CategorySiteCounts()
 		totalCount := 0
 		for _, n := range catCounts {
@@ -625,7 +637,8 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 			CatCounts:       catCounts,
 			TotalSiteCount:  totalCount,
 			CurrentCategory: cur,
-			Sites:           a.store.SitesByCategory(catID, q),
+			Sites:           sites,
+			Listing:         pager,
 			Query:           q,
 		})
 	case 2:
@@ -659,7 +672,10 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		title := trimTitle32(fmt.Sprintf("%s - %s导航 - 技术导航站", site.Name, cat.Name))
+		if a.store.excluded(site.ID) {
+			w.Header().Set("X-Robots-Tag", "noindex, follow")
+		}
+		title := siteTitle(site, cat.Name)
 		can := canonicalURL(r)
 		a.render(w, "site_detail.html", PageData{
 			Title:           title,
@@ -699,7 +715,7 @@ func (a *App) handleGo(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleUpdateList(w http.ResponseWriter, r *http.Request) {
 	tab := r.URL.Query().Get("tab")
-	if tab == "" {
+	if tab != "1" && tab != "2" && tab != "3" {
 		tab = "all"
 	}
 	src := strings.TrimSpace(r.URL.Query().Get("src"))
@@ -757,7 +773,28 @@ func (a *App) handleUpdateList(w http.ResponseWriter, r *http.Request) {
 
 	title := "文章资源与软件更新 - 技术导航站"
 	desc := "汇总最新技术教程、实用软件更新与活动资讯动态。"
-	can := canonicalURL(r)
+	var pager listing
+	if tab == "2" {
+		softwares, pager = listPage(r, softwares, 50, "tab", "ch")
+		title = "实用软件更新 - 技术导航站"
+	} else {
+		articles, pager = listPage(r, articles, 50, "tab", "src")
+	}
+	if pager.Page == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	if tab == "3" {
+		title = "技术导航文章 - 技术导航站"
+	} else if tab == "1" {
+		title = "新鲜趣事 - 技术导航站"
+	}
+	if tab == "2" && softCh != "" {
+		title = trimTitle32(softCh + " - " + title)
+	} else if tab != "2" && src != "" {
+		title = trimTitle32(src + " - " + title)
+	}
+	can := pager.Canonical
 	stats := a.store.DashboardStats()
 	a.render(w, "update.html", PageData{
 		Title:              title,
@@ -766,6 +803,7 @@ func (a *App) handleUpdateList(w http.ResponseWriter, r *http.Request) {
 		Canonical:          can,
 		ActiveNav:          "update",
 		JSONLD:             a.buildJSONLD("WebPage", title, desc, can),
+		Listing:            pager,
 		Tab:                tab,
 		SourceFilter:       src,
 		SoftFilter:         softCh,
@@ -840,7 +878,7 @@ func (a *App) handleUpdateDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, _, _ = a.store.RecordArticleClick(art.ID)
-	title := trimTitle32(art.Title + " - 技术导航站")
+	title := articleTitle(art)
 	a.render(w, "article_detail.html", PageData{
 		Title:       title,
 		Description: art.Summary,
@@ -1154,6 +1192,7 @@ func (a *App) handleRobots(w http.ResponseWriter, r *http.Request) {
 		host = defaultSiteHost
 	}
 	body := fmt.Sprintf("User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /favicon/\nDisallow: /tool-favicon/\nDisallow: /channel-favicon/\nDisallow: /crawler-favicon/\nDisallow: /favicon-cache/\nDisallow: /go/\nDisallow: /captcha\nSitemap: %s://%s/sitemap.xml\n", scheme, host)
+	body += fmt.Sprintf("Sitemap: %s://%s/sitemap-index.xml\n", scheme, host)
 	for _, cat := range a.store.publicCategories() {
 		body += fmt.Sprintf("Sitemap: %s://%s/sitemap/category/%d.xml\n", scheme, host, cat.ID)
 	}

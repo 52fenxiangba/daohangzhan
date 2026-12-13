@@ -9,7 +9,7 @@
   <meta name="dateUpdate" content="{{.DateUpdate}}">
   <link rel="canonical" href="{{.Canonical}}">
   <script type="application/ld+json">{{.JSONLD}}</script>
-  <link rel="stylesheet" href="/static/css/style.css?v=1.14.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=1.15.0">
 </head>
 <body class="{{if .HeroHeader}}has-hero{{else}}has-solid{{end}}">
   <header class="site-header {{if .HeroHeader}}header-hero{{else}}header-solid{{end}}">
@@ -113,3 +113,5 @@
 </html>
 {{end}}
 {{define "layout.html"}}{{template "base" .}}{{end}}
+
+{{define "pager"}}{{if gt .Pages 1}}<nav class="seo-pages" aria-label="列表翻页">{{if .Prev}}<a rel="prev" href="{{.Prev}}">上一页</a>{{end}}第 {{.Page}} / {{.Pages}} 页{{if .Next}}<a rel="next" href="{{.Next}}">下一页</a>{{end}}</nav>{{end}}{{end}}

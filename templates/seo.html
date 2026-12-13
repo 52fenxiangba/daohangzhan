@@ -1,0 +1,30 @@
+{{define "seo"}}
+<section class="adm-kpi-grid">{{with .Report}}
+<div class="adm-kpi-card"><span>页面体检分</span><strong>{{.Score}} / 100</strong></div>
+<div class="adm-kpi-card"><span>待复核 / 总计</span><strong>{{.Problems}} / {{.Total}}</strong></div>
+<div class="adm-kpi-card"><span>标题或描述重复</span><strong>{{.Duplicate}}</strong></div>
+<div class="adm-kpi-card"><span>内容偏少</span><strong>{{.Thin}}</strong></div>
+<div class="adm-kpi-card"><span>测活失败</span><strong>{{.Dead}}</strong></div>
+<div class="adm-kpi-card"><span>暂停收录</span><strong>{{.Excluded}}</strong></div>
+{{end}}</section>
+<section class="adm-panel"><h2>站点与文章体检</h2>
+<p>体检分为未触发提示的页面占比。站点简介不足 20 字或本地文章正文不足 100 字会提示复核。仅有外链的文章可能没有本地正文。分数不代表搜索引擎排名。</p>
+<form method="get" class="adm-inline-form"><input name="q" value="{{.Report.Query}}" placeholder="名称、标题、描述或路径">
+<select name="filter"><option value="">全部页面</option>{{with .Report}}
+<option value="issue" {{if eq .Filter "issue"}}selected{{end}}>待复核</option><option value="dup" {{if eq .Filter "dup"}}selected{{end}}>重复</option><option value="thin" {{if eq .Filter "thin"}}selected{{end}}>内容偏少</option><option value="dead" {{if eq .Filter "dead"}}selected{{end}}>测活失败</option><option value="excluded" {{if eq .Filter "excluded"}}selected{{end}}>暂停收录</option>{{end}}</select>
+<button class="adm-btn adm-btn-primary">筛选</button></form>
+<a class="adm-btn" href="{{.AdminBase}}/monitor?status=dead">链接检测</a>
+<a class="adm-btn" href="{{.AdminBase}}/settings">定时检测设置</a>
+<p>暂停收录后，详情页仍可访问，同时返回 noindex 并从站点地图移除。搜索引擎重新抓取后才可能生效。</p>
+<div style="overflow:auto"><table class="adm-table" style="min-width:740px;table-layout:fixed"><thead><tr><th>页面</th><th>检查结果</th><th>搜索展示</th><th>收录管理</th></tr></thead>
+<tbody>{{range .Report.Rows}}<tr style="overflow-wrap:anywhere"><td><a href="{{.Path}}" target="_blank" rel="noopener">{{.Name}}</a><div>{{.Path}}</div>{{if not .Article}}<a href="{{$.AdminBase}}/sites?edit={{.ID}}">编辑站点与图片</a>{{end}}</td><td>{{or .Problem "通过"}}</td>
+<td><details><summary style="cursor:pointer">{{.Title}}</summary><form method="post">{{template "opsToken" $}}<input type="hidden" name="key" value="{{.Key}}"><input type="hidden" name="id" value="{{.ID}}"><label>标题<input style="width:100%" name="title" value="{{.Title}}"></label><label>描述<textarea name="desc" style="width:100%" rows="5">{{.Desc}}</textarea></label><button class="adm-btn" name="action" value="metadata">保存 SEO</button></form></details></td>
+<td>{{if .Article}}文章{{else}}<form method="post">{{template "opsToken" $}}<input type="hidden" name="id" value="{{.ID}}">{{if .Excluded}}<button class="adm-btn" name="action" value="resume">恢复收录</button>{{else}}<button class="adm-btn" name="action" value="pause">暂停收录</button>{{end}}</form>{{end}}</td></tr>{{else}}<tr><td colspan="4">暂无匹配页面</td></tr>{{end}}</tbody></table></div>
+{{with .Report}}{{if .Prev}}<a class="adm-btn" href="{{.Prev}}">上一页</a>{{end}} {{.Page}} / {{.Pages}} {{if .Next}}<a class="adm-btn" href="{{.Next}}">下一页</a>{{end}}{{end}}</section>
+<section class="adm-panel"><h2>站点地图</h2>
+<p>主地图 {{.SitemapInfo.URLCount}} 条，每份分图最多 1000 条。</p>
+<a class="adm-btn" href="/sitemap-index.xml" target="_blank">分图索引</a> <a class="adm-btn" href="/sitemap.xml" target="_blank">完整地图</a>
+<form class="adm-inline-form" method="post" action="{{.AdminBase}}/settings/sitemap/rebuild">{{template "opsToken" .}}<button class="adm-btn">重新生成</button></form></section>
+<section class="adm-panel"><h2>爬虫请求统计</h2><p>最近 30 个有请求的日期，依据 User-Agent 识别，未核验来源。请求量不代表实际收录量。</p>
+<table class="adm-table"><thead><tr><th>日期</th><th>百度</th><th>Bing</th><th>Google</th></tr></thead><tbody>{{range .Report.Bots}}<tr><td>{{.Day}}</td><td>{{.Baidu}}</td><td>{{.Bing}}</td><td>{{.Google}}</td></tr>{{else}}<tr><td colspan="4">暂无爬虫请求记录</td></tr>{{end}}</tbody></table></section>
+{{end}}

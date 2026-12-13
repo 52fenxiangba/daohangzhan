@@ -3031,3 +3031,7 @@ h1.logo-text { margin: 0; line-height: inherit; }
 @media (max-width: 359px) {
   .mini-tools-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
+
+.site-detail-image { max-width:100%; width:100%; height:86px; object-fit:contain; border-radius:6px; }
+.seo-pages { display:flex; align-items:center; justify-content:center; gap:14px; padding:18px 0; }
+.seo-pages a { background:white; border:1px solid #d5e9e6; border-radius:6px; padding:7px 14px; color:#08796b; }

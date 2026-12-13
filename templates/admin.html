@@ -17,6 +17,7 @@
     </div>
     <nav class="adm-nav">
       <a href="{{$.AdminBase}}" class="adm-nav-link {{if eq .Section "dashboard"}}active{{end}}">控制台概览</a>
+      <a href="{{$.AdminBase}}/seo" class="adm-nav-link {{if eq .Section "seo"}}active{{end}}">SEO 管理中心</a>
       <a href="{{$.AdminBase}}/proxy" class="adm-nav-link {{if eq .Section "proxy"}}active{{end}}">代理管理</a>
       <a href="{{$.AdminBase}}/ops" class="adm-nav-link {{if eq .Section "ops"}}active{{end}}">运营中心 · 备份恢复</a>
       <a href="{{$.AdminBase}}/sites" class="adm-nav-link {{if eq .Section "sites"}}active{{end}}">站点管理 ({{.Stats.SiteCount}})</a>
@@ -57,7 +58,7 @@
     {{if .OKMsg}}<div class="adm-alert adm-alert-ok">{{.OKMsg}}</div>{{end}}
     {{if .ErrMsg}}<div class="adm-alert adm-alert-err">{{.ErrMsg}}</div>{{end}}
 
-    {{if eq .Section "proxy"}}{{template "proxy" .}}{{else if eq .Section "ops"}}{{template "ops" .}}{{else if eq .Section "dashboard"}}
+    {{if eq .Section "seo"}}{{template "seo" .}}{{else if eq .Section "proxy"}}{{template "proxy" .}}{{else if eq .Section "ops"}}{{template "ops" .}}{{else if eq .Section "dashboard"}}
     <section class="adm-kpi-grid">
       <div class="adm-kpi-card"><span>收录站点总数</span><strong>{{.Stats.SiteCount}}</strong></div>
       <div class="adm-kpi-card"><span>导航分类数</span><strong>{{.Stats.CategoryCount}}</strong></div>
@@ -165,7 +166,11 @@
           </div>
           <small id="fetchIcoHint" class="adm-ico-hint"></small>
         </div>
-        <label class="adm-span-2">副标题 / SEO 标题<input type="text" name="sub_title" value="{{if .EditSite}}{{.EditSite.SubTitle}}{{end}}"></label>
+        <div class="adm-span-2">站点详情图片（仅用于详情页，留空使用 ICO）
+<div class="adm-ico-row"><img id="detailPreview" alt="图片预览" style="max-width:110px;max-height:72px" {{if and .EditSite .EditSite.DetailImage}}src="{{.EditSite.DetailImage}}"{{else}}hidden{{end}}>
+<input class="adm-upload-target" type="text" name="detail_image" placeholder="上传图片或填写图片网址" value="{{with .EditSite}}{{.DetailImage}}{{end}}" oninput="var p=document.getElementById('detailPreview');p.hidden=!this.value;if(this.value)p.src=this.value">
+<button class="adm-btn adm-upload-asset-btn" type="button">上传详情图</button><button class="adm-btn" type="button" onclick="var i=this.form.elements.detail_image;i.value='';i.dispatchEvent(new Event('input'))">移除图片</button></div></div>
+<label class="adm-span-2">副标题 / SEO 标题<input type="text" name="sub_title" value="{{if .EditSite}}{{.EditSite.SubTitle}}{{end}}"></label>
         <label class="adm-span-2">站点简介<textarea name="desc" rows="2">{{if .EditSite}}{{.EditSite.Desc}}{{end}}</textarea></label>
         <div class="adm-span-2 adm-form-actions">
           <label class="adm-check"><input type="checkbox" name="show_icon_in_cat" value="1" {{if .EditSite}}{{if .EditSite.ShowIconInCat}}checked{{end}}{{end}}> 在首页分类索引中显示小图标</label>
@@ -1930,7 +1935,7 @@
         if (!targetInput) return;
         pickAndUploadImage(function (d) {
           if (d && d.ok && d.url) {
-            targetInput.value = d.url;
+            targetInput.value = d.url;targetInput.dispatchEvent(new Event("input"));
           } else {
             alert("图片上传失败：" + ((d && d.error) || "未知错误"));
           }

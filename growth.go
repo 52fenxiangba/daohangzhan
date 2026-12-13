@@ -131,11 +131,14 @@ func (a *App) growthRoutes(m *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
-		base := html.EscapeString(a.sitemap.resolveBase(""))
+		base := html.EscapeString(first(strings.TrimRight(a.store.Settings().SitemapBaseURL, "/"), strings.TrimSuffix(canonicalURL(r), r.URL.Path)))
 		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 		fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`)
 		fmt.Fprintf(w, "<url><loc>%s/html/ls/%d.html</loc></url>", base, id)
 		for _, st := range a.store.SitesByCategory(id, "") {
+			if a.store.excluded(st.ID) {
+				continue
+			}
 			fmt.Fprintf(w, "<url><loc>%s/html/ls/%d/%d.html</loc></url>", base, id, st.ID)
 		}
 		fmt.Fprint(w, "</urlset>")

@@ -94,6 +94,7 @@ func (am *AdminAuth) Delete(sid string) {
 
 // AdminPageData 为后台管理模板渲染上下文。
 type AdminPageData struct {
+	Report      seoReport
 	Proxy       proxyView
 	Ops         OpsData
 	Title       string
@@ -154,6 +155,8 @@ type AdminPageData struct {
 }
 
 func (a *App) registerAdminRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /admin/seo", a.seoCenter)
+	mux.HandleFunc("POST /admin/seo", a.seoCenter)
 	mux.HandleFunc("GET /admin/proxy", a.proxyAdmin)
 	mux.HandleFunc("POST /admin/proxy", a.proxyAdmin)
 	mux.HandleFunc("GET /admin/ops", a.ops)
@@ -509,6 +512,7 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 		ShowIconInCat: r.FormValue("show_icon_in_cat") == "1",
 		IconText:      strings.TrimSpace(r.FormValue("icon_text")),
 		IconBg:        strings.TrimSpace(r.FormValue("icon_bg")),
+		DetailImage:   r.FormValue("detail_image"),
 		IconURL:       strings.TrimSpace(r.FormValue("icon_url")),
 		Rating:        rating,
 		Language:      strings.TrimSpace(r.FormValue("language")),
@@ -520,6 +524,10 @@ func (a *App) handleAdminSitesSave(w http.ResponseWriter, r *http.Request) {
 		SogouWeight:   sw,
 		GoogleWeight:  gw,
 		SortOrder:     sortOrder,
+	}
+	if !r.PostForm.Has("detail_image") && id > 0 {
+		old, _ := a.store.SiteByID(id)
+		site.DetailImage = old.DetailImage
 	}
 	saved, err := a.store.SaveSite(site, applyClicks)
 	if err != nil {
@@ -2279,7 +2287,7 @@ func parseAdminTemplates() (map[string]*template.Template, error) {
 	names := []string{"admin_login.html", "admin.html"}
 	out := make(map[string]*template.Template, len(names))
 	for _, n := range names {
-		t, err := template.New(n).Funcs(funcs).ParseFS(embeddedFS, "templates/"+n, "templates/ops.html", "templates/proxy.html")
+		t, err := template.New(n).Funcs(funcs).ParseFS(embeddedFS, "templates/"+n, "templates/ops.html", "templates/proxy.html", "templates/seo.html")
 		if err != nil {
 			return nil, err
 		}
