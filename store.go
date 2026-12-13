@@ -412,6 +412,8 @@ type StoreData struct {
 // Store 管理导航站的内存索引与 持久化存储。
 // 单进程独占数据目录，开启多个实例前须改用共享事务存储。
 type Store struct {
+	visits       visitWindow
+	rankVersion  uint64
 	proxies      proxyManager
 	changedSites map[int]bool
 	backend      *sqliteStore
@@ -1467,6 +1469,7 @@ func sortSitesBySlot(list []Site, slot string) {
 
 // 站点列表会在解锁后渲染，排序映射和推荐位切片不能与写入方共享。
 func siteSnapshot(item Site) Site {
+	currentCounts(&item, time.Now().Format(time.DateOnly))
 	item.Trend = append([]int(nil), item.Trend...)
 	item.Expires = maps.Clone(item.Expires)
 	item.SlotOrders = maps.Clone(item.SlotOrders)
@@ -1693,9 +1696,6 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 	}
 	if site.TodayClicks < 0 {
 		site.TodayClicks = 0
-	}
-	if site.TodayClicks == 0 && !overrideClicks {
-		site.TodayClicks = 1
 	}
 	if site.MonthClicks < site.TodayClicks {
 		site.MonthClicks = site.TodayClicks
@@ -2447,15 +2447,18 @@ func (s *Store) UpdateSiteIconURLsBatch(updates map[int]string) error {
 	return s.saveLocked()
 }
 
-func (s *Store) RecordSiteClick(id int) (Site, bool, error) {
+func (s *Store) RecordSiteClick(id int) (Site, bool, error) { return s.recordSiteVisit(id, "") }
+func (s *Store) recordSiteVisit(id int, ip string) (Site, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
 	for i := range s.data.Sites {
 		if s.data.Sites[i].ID == id {
-			if s.data.Sites[i].TrendDate != "" && s.data.Sites[i].TrendDate != now.Format("2006-01-02") {
-				s.data.Sites[i].TodayClicks = 0
+			if ip != "" && !s.visits.allow(ip, now) {
+				return Site{}, false, nil
 			}
+			currentCounts(&s.data.Sites[i], now.Format(time.DateOnly))
+			s.rankVersion++
 			s.data.Sites[i].TodayClicks++
 			s.data.Sites[i].MonthClicks++
 			s.data.Sites[i].TotalClicks++
@@ -2471,8 +2474,21 @@ func (s *Store) RecordSiteClick(id int) (Site, bool, error) {
 func (s *Store) TopSites(mode string, limit int) []Site {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]Site, len(s.data.Sites))
-	copy(out, s.data.Sites)
+	day := time.Now().Format(time.DateOnly)
+	out := make([]Site, 0)
+	for _, item := range s.data.Sites {
+		currentCounts(&item, day)
+		count := item.TodayClicks
+		switch mode {
+		case "month":
+			count = item.MonthClicks
+		case "total":
+			count = item.TotalClicks
+		}
+		if count > 0 {
+			out = append(out, item)
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		switch mode {
 		case "total":
@@ -2499,32 +2515,35 @@ func (s *Store) TopSites(mode string, limit int) []Site {
 func (s *Store) HeatStats() HeatStats {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	todayClicks := s.data.BaseToday
-	monthClicks := s.data.BaseMonth
-	totalClicks := s.data.BaseTotal
-	todaySites := 0
+	day := time.Now().Format(time.DateOnly)
+	var todayClicks, monthClicks, totalClicks, todaySites, monthSites, totalSites int
 	var popular Site
 	for _, item := range s.data.Sites {
+		currentCounts(&item, day)
+		if item.MonthClicks > 0 {
+			monthSites++
+		}
+		if item.TotalClicks > 0 {
+			totalSites++
+		}
 		if item.TodayClicks > 0 {
 			todaySites++
 		}
 		todayClicks += item.TodayClicks
 		monthClicks += item.MonthClicks
 		totalClicks += item.TotalClicks
-		if item.TodayClicks > popular.TodayClicks || (item.TodayClicks == popular.TodayClicks && item.TotalClicks > popular.TotalClicks) {
+		if item.TodayClicks > popular.TodayClicks || item.TodayClicks > 0 && (item.TodayClicks == popular.TodayClicks && item.TotalClicks > popular.TotalClicks) {
 			popular = item
 		}
 	}
 	totalStr := fmt.Sprintf("%d", totalClicks)
-	if totalClicks >= 10000 {
-		totalStr = fmt.Sprintf("%.1f万", float64(totalClicks)/10000.0)
-	}
+
 	return HeatStats{
-		TodaySites:    maxInt(122, todaySites),
+		TodaySites:    todaySites,
 		TodayClicks:   todayClicks,
-		MonthSites:    len(s.data.Sites),
+		MonthSites:    monthSites,
 		MonthClicks:   monthClicks,
-		TotalSites:    len(s.data.Sites),
+		TotalSites:    totalSites,
 		TotalClicks:   totalStr,
 		PopularSiteID: popular.ID,
 		PopularCatID:  popular.CategoryID,
@@ -3836,13 +3855,11 @@ func (s *Store) ApproveSubmission(subID, catID int, section string) (Site, error
 		Language:     "简体中文",
 		QQ:           s.data.Settings.ContactQQ,
 		AddedAt:      time.Now().Format("2006年01月02日"),
-		TodayClicks:  1,
-		MonthClicks:  1,
-		TotalClicks:  1,
+		TrendDate:    time.Now().Format(time.DateOnly),
 		BaiduWeight:  1,
 		SogouWeight:  0,
 		GoogleWeight: 0,
-		Trend:        []int{0, 0, 0, 0, 0, 0, 1},
+		Trend:        []int{0, 0, 0, 0, 0, 0, 0},
 	}
 	s.data.Sites = append([]Site{newSite}, s.data.Sites...)
 	s.data.Submissions[subIdx].Status = "已收录"

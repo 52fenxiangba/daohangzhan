@@ -62,8 +62,8 @@
       <div class="adm-kpi-card"><span>收录站点总数</span><strong>{{.Stats.SiteCount}}</strong></div>
       <div class="adm-kpi-card"><span>导航分类数</span><strong>{{.Stats.CategoryCount}}</strong></div>
       <div class="adm-kpi-card"><span>待审收录申请</span><strong class="kpi-warn">{{.Stats.PendingSubs}}</strong></div>
-      <div class="adm-kpi-card"><span>今日全站点击</span><strong>{{.Stats.TodayClicks}}</strong></div>
-      <div class="adm-kpi-card"><span>累计总点击</span><strong>{{.Stats.TotalClicks}}</strong></div>
+      <div class="adm-kpi-card"><span>今日站点访问</span><strong>{{.Stats.TodayClicks}}</strong></div>
+      <div class="adm-kpi-card"><span>累计站点访问</span><strong>{{.Stats.TotalClicks}}</strong></div>
       <div class="adm-kpi-card"><span>文章 / 软件</span><strong>{{.Stats.ArticleCount}} / {{.Stats.SoftwareCount}}</strong></div>
       <div class="adm-kpi-card"><span>监控信源 / 自动采集</span><strong>{{.Stats.ActiveCrawlSources}} / {{.Stats.AutoArticleCount}}</strong></div>
     </section>
@@ -71,7 +71,7 @@
     <section class="adm-grid-2">
       <div class="adm-panel">
         <div class="adm-panel-head">
-          <h2>今日热门点击 Top 8</h2>
+          <h2>今日访问排行 Top 8</h2>
           <a href="{{$.AdminBase}}/sites" class="adm-link">管理站点 →</a>
         </div>
         <table class="adm-table">
@@ -152,9 +152,9 @@
         </label>
         <label>联系方式 / 邮箱<input type="text" name="qq" value="{{if .EditSite}}{{.EditSite.QQ}}{{else}}{{.Settings.ContactQQ}}{{end}}"></label>
         <input type="hidden" name="clicks_set" value="1">
-        <label>初始/今日点击量<input type="number" name="today_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TodayClicks}}{{else}}1{{end}}"></label>
-        <label>初始/本月点击量<input type="number" name="month_clicks" min="0" value="{{if .EditSite}}{{.EditSite.MonthClicks}}{{else}}1{{end}}"></label>
-        <label>初始/累计点击量<input type="number" name="total_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TotalClicks}}{{else}}1{{end}}"></label>
+        <label>初始/今日点击量<input type="number" name="today_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TodayClicks}}{{else}}0{{end}}"></label>
+        <label>初始/本月点击量<input type="number" name="month_clicks" min="0" value="{{if .EditSite}}{{.EditSite.MonthClicks}}{{else}}0{{end}}"></label>
+        <label>初始/累计点击量<input type="number" name="total_clicks" min="0" value="{{if .EditSite}}{{.EditSite.TotalClicks}}{{else}}0{{end}}"></label>
         <label>手动排序位（0=按热度自动，1最前）<input type="number" name="sort_order" min="0" value="{{if .EditSite}}{{.EditSite.SortOrder}}{{else}}0{{end}}"></label>
         <div class="adm-span-2 adm-ico-field">
           <span>平台真实 ICO 图标（直接复用对方远程 ICO 地址，不保存本地文件；抓不到自动使用短字图标）</span>
@@ -254,7 +254,7 @@
       </div>
       <div class="adm-table-wrap">
         <table class="adm-table" id="sitesManageTable">
-          <thead><tr><th style="width:32px;"><input type="checkbox" id="siteSelectAll" title="全选当前页站点"></th><th>排序位置</th><th>ID</th><th>站点</th><th>分类</th><th>推荐位</th><th>今日/总点击</th><th>操作</th></tr></thead>
+          <thead><tr><th style="width:32px;"><input type="checkbox" id="siteSelectAll" title="全选当前页站点"></th><th>排序位置</th><th>ID</th><th>站点</th><th>分类</th><th>推荐位</th><th>今日/总访问</th><th>操作</th></tr></thead>
           <tbody id="sortableSitesBody" data-offset="{{.PageOffset}}" data-cat="{{.FilterCat}}" data-slot="{{if or (eq .FilterSec "gold") (eq .FilterSec "top") (eq .FilterSec "featured") (eq .FilterSec "quick")}}{{.FilterSec}}{{end}}">
             {{range .Sites}}
             <tr data-id="{{.ID}}">

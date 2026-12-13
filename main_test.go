@@ -536,7 +536,7 @@ func TestCrawlerAdaptersPreviewAndAdminFlow(t *testing.T) {
     <ul>
       <li><span>今天</span><a href="/post/8801.html">全网精选福利活动线报合集第一期</a></li>
       <li><span>2020-01-01</span><a href="/post/1001.html">过期的旧活动条目应被每日过滤</a></li>
-      <li><span>12-11</span><a href="/post/8802.html">开发者效率工具与开源资源推荐清单</a></li>
+      <li><span>` + time.Now().Format("01-02") + `</span><a href="/post/8802.html">开发者效率工具与开源资源推荐清单</a></li>
     </ul>
   </main>
 </body></html>`))

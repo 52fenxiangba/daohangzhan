@@ -219,18 +219,7 @@
           <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}今日榜单{{end}}</h2>
           <a href="/html/rank.html" class="more-arrow" aria-label="查看完整排行榜">&gt;</a>
         </div>
-        <ul class="rank-list">
-          {{range $idx, $s := .Top10}}
-          {{$num := add $idx 1}}
-          <li>
-            <a href="{{siteDetailURL $s}}" class="rank-row">
-              <span class="rank-num rank-{{$num}}">{{$num}}</span>
-              <span class="rank-name">{{$s.Name}}</span>
-              <span class="rank-clicks">{{$s.TodayClicks}}</span>
-            </a>
-          </li>
-          {{end}}
-        </ul>
+        {{template "liveTop" .}}
       </div>
 {{end}}{{end}}
 {{if and (eq .Key "heat") (not .Off)}}{{with $.ForBlock .}}
@@ -239,12 +228,7 @@
         <div class="box-title-row">
           <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}热度指数{{end}}</h2>
         </div>
-        <div class="heat-lines">
-          <p>今日共有{{.Heat.TodaySites}}个网站被点击<em>{{.Heat.TodayClicks}}</em>次</p>
-          <p>本月共有{{.Heat.MonthSites}}个网站被点击<em>{{.Heat.MonthClicks}}</em>次</p>
-          <p>累计共有{{.Heat.TotalSites}}个网站被点击<em>{{.Heat.TotalClicks}}</em>次</p>
-          <p>近期受大家欢迎的网站是：<a href="/html/ls/{{.Heat.PopularCatID}}/{{.Heat.PopularSiteID}}.html" class="heat-hot-link">{{.Heat.PopularName}}</a></p>
-        </div>
+        {{template "liveHeat" .}}
       </div>
 {{end}}{{end}}
 {{end}}    </div>
@@ -315,3 +299,23 @@
 {{end}}
 </main>
 {{end}}
+
+{{define "liveTop"}}<ul class="rank-list">
+          {{range $idx, $s := .Top10}}
+          {{$num := add $idx 1}}
+          <li>
+            <a href="{{siteDetailURL $s}}" class="rank-row">
+              <span class="rank-num rank-{{$num}}">{{$num}}</span>
+              <span class="rank-name">{{$s.Name}}</span>
+              <span class="rank-clicks">{{$s.TodayClicks}}</span>
+            </a>
+          </li>
+          {{else}}<li>今日暂无访问</li>{{end}}
+        </ul>{{end}}
+
+{{define "liveHeat"}}<div class="heat-lines">
+          <p>今日共有{{.Heat.TodaySites}}个网站被访问<em>{{.Heat.TodayClicks}}</em>次</p>
+          <p>本月共有{{.Heat.MonthSites}}个网站被访问<em>{{.Heat.MonthClicks}}</em>次</p>
+          <p>累计共有{{.Heat.TotalSites}}个网站被访问<em>{{.Heat.TotalClicks}}</em>次</p>
+          {{if .Heat.PopularSiteID}}<p>今日访问最多的网站是：<a href="/html/ls/{{.Heat.PopularCatID}}/{{.Heat.PopularSiteID}}.html" class="heat-hot-link">{{.Heat.PopularName}}</a></p>{{end}}
+        </div>{{end}}

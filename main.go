@@ -366,6 +366,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /html/update.html", a.handleUpdateList)
 	mux.HandleFunc("GET /html/update/", a.handleUpdateDetail)
 	mux.HandleFunc("GET /html/tools.html", a.handleTools)
+	mux.HandleFunc("GET /api/ranking", a.rankFragment)
 	mux.HandleFunc("GET /html/rank.html", a.handleRank)
 	mux.HandleFunc("GET /about.html", a.handleAbout)
 	mux.HandleFunc("GET /ad.html", a.handleAd)
@@ -644,6 +645,11 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, fmt.Sprintf("/html/ls/%d/%d.html", site.CategoryID, site.ID), http.StatusMovedPermanently)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store")
+		site = a.recordVisit(r, site)
+		if site.TrendDate != time.Now().Format(time.DateOnly) {
+			rollSiteTrend(&site, time.Now())
+		}
 		cat, _ := a.store.CategoryByID(site.CategoryID)
 		var similar []Site
 		for _, item := range a.store.SitesByCategory(site.CategoryID, "") {
@@ -687,12 +693,8 @@ func (a *App) handleGo(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "目标链接不安全", http.StatusBadRequest)
 		return
 	}
-	if updated, ok2, err := a.store.RecordSiteClick(id); err != nil {
-		log.Printf("记录站点点击失败 id=%d: %v", id, err)
-	} else if ok2 {
-		site = updated
-	}
-	a.store.track("click", "", 0)
+	w.Header().Set("Cache-Control", "no-store")
+	a.recordVisit(r, site)
 	http.Redirect(w, r, site.URL, http.StatusFound)
 }
 
@@ -909,6 +911,7 @@ func (a *App) handleRank(w http.ResponseWriter, r *http.Request) {
 	if mode != "month" && mode != "total" {
 		mode = "today"
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	title := "网站实时点击擂台榜 - 技术导航站"
 	desc := "查看技术导航站今日、本月及累计热门点击排行榜。"
 	can := canonicalURL(r)
@@ -1252,7 +1255,7 @@ func isSafeHTTPURL(raw string) bool {
 func buildTrendSVG(site Site) template.HTML {
 	points := site.Trend
 	if len(points) == 0 {
-		points = []int{1, 2, 1, 3, 2, 4, maxInt(1, site.TodayClicks)}
+		points = []int{0, 0, 0, 0, 0, 0, site.TodayClicks}
 	}
 	if len(points) > maxTrendDays {
 		points = points[len(points)-maxTrendDays:]

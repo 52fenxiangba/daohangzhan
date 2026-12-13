@@ -107,6 +107,7 @@
     <span>TOP</span>
   </button>
 
+  {{if or (eq .ActiveNav "rank") (eq .ActiveNav "home")}}<script src="/static/js/ranking.js" defer></script>{{end}}
   <script src="/static/js/app.js"></script>
 </body>
 </html>

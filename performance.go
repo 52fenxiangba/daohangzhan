@@ -117,9 +117,9 @@ func (a *App) cachedIndex(w http.ResponseWriter, r *http.Request) {
 	c.Lock()
 
 	a.store.mu.RLock()
-	v := a.store.version
+	v := a.store.version + a.store.rankVersion
 	a.store.mu.RUnlock()
-	origin := canonicalURL(r)
+	origin := canonicalURL(r) + time.Now().Format(time.DateOnly)
 	if c.origin != origin || c.version != v || !time.Now().Before(c.until) {
 		buf := &indexWriter{header: http.Header{}, status: 200}
 		a.handleIndex(buf, r)

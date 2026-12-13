@@ -7,7 +7,7 @@
         <div class="thumb-name">{{.Site.Name}}</div>
         <div class="thumb-url">{{.Site.URL}}</div>
       </div>
-      <a href="{{siteGoURL .Site}}" target="_blank" rel="noopener noreferrer" class="btn-solid-primary">直接访问</a>
+      <a href="{{.Site.URL}}" target="_blank" rel="noopener noreferrer" class="btn-solid-primary">直接访问</a>
       <a href="/html/ls/{{.Site.CategoryID}}.html" class="btn-outline-primary">类似网站</a>
     </div>
 
@@ -22,7 +22,7 @@
         </div>
         <div class="meta-item">
           <span class="meta-label">网址链接：</span>
-          <a href="{{siteGoURL .Site}}" target="_blank" rel="noopener noreferrer" class="meta-link">{{.Site.URL}}</a>
+          <a href="{{.Site.URL}}" target="_blank" rel="noopener noreferrer" class="meta-link">{{.Site.URL}}</a>
         </div>
         <div class="meta-item">
           <span class="meta-label">收录时间：</span>
@@ -43,16 +43,16 @@
         </div>
 
         <div class="meta-item">
-          <span class="meta-label">今日点击：</span>
-          <span class="meta-val">{{.Site.TodayClicks}}人</span>
+          <span class="meta-label">今日访问：</span>
+          <span class="meta-val">{{.Site.TodayClicks}}次</span>
         </div>
         <div class="meta-item">
-          <span class="meta-label">本月点击：</span>
-          <span class="meta-val">{{.Site.MonthClicks}}人次</span>
+          <span class="meta-label">本月访问：</span>
+          <span class="meta-val">{{.Site.MonthClicks}}次</span>
         </div>
         <div class="meta-item">
-          <span class="meta-label">累计点击：</span>
-          <span class="meta-val">{{.Site.TotalClicks}}人次</span>
+          <span class="meta-label">累计访问：</span>
+          <span class="meta-val">{{.Site.TotalClicks}}次</span>
         </div>
 
         <div class="meta-item">
