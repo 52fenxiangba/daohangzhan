@@ -80,6 +80,17 @@ func (sm *SitemapService) resolveBase(override string) string {
 	return defaultSiteBaseURL
 }
 
+func contentDay(raw string) string {
+	if len(raw) < 10 {
+		return ""
+	}
+	day, e := time.Parse(time.DateOnly, raw[:10])
+	if e != nil || day.Format(time.DateOnly) > time.Now().Format(time.DateOnly) {
+		return ""
+	}
+	return raw[:10]
+}
+
 func (sm *SitemapService) buildXML(base string) ([]byte, int) {
 	type urlItem struct {
 		Loc        string `xml:"loc"`
@@ -93,21 +104,19 @@ func (sm *SitemapService) buildXML(base string) ([]byte, int) {
 		URLs    []urlItem `xml:"url"`
 	}
 
-	today := time.Now().Format("2006-01-02")
 	items := []urlItem{
-		{Loc: base + "/", LastMod: today, ChangeFreq: "hourly", Priority: "1.0"},
-		{Loc: base + "/html/update.html", LastMod: today, ChangeFreq: "hourly", Priority: "0.9"},
-		{Loc: base + "/html/tools.html", LastMod: today, ChangeFreq: "weekly", Priority: "0.8"},
-		{Loc: base + "/html/rank.html", LastMod: today, ChangeFreq: "hourly", Priority: "0.8"},
-		{Loc: base + "/about.html", LastMod: today, ChangeFreq: "monthly", Priority: "0.5"},
-		{Loc: base + "/ad.html", LastMod: today, ChangeFreq: "monthly", Priority: "0.5"},
-		{Loc: base + "/send.html", LastMod: today, ChangeFreq: "monthly", Priority: "0.5"},
-		{Loc: base + "/idea.html", LastMod: today, ChangeFreq: "monthly", Priority: "0.5"},
+		{Loc: base + "/", ChangeFreq: "hourly", Priority: "1.0"},
+		{Loc: base + "/html/update.html", ChangeFreq: "hourly", Priority: "0.9"},
+		{Loc: base + "/html/tools.html", ChangeFreq: "weekly", Priority: "0.8"},
+		{Loc: base + "/html/rank.html", ChangeFreq: "hourly", Priority: "0.8"},
+		{Loc: base + "/about.html", ChangeFreq: "monthly", Priority: "0.5"},
+		{Loc: base + "/ad.html", ChangeFreq: "monthly", Priority: "0.5"},
+		{Loc: base + "/send.html", ChangeFreq: "monthly", Priority: "0.5"},
+		{Loc: base + "/idea.html", ChangeFreq: "monthly", Priority: "0.5"},
 	}
 	for _, c := range sm.store.publicCategories() {
 		items = append(items, urlItem{
 			Loc:        fmt.Sprintf("%s/html/ls/%d.html", base, c.ID),
-			LastMod:    today,
 			ChangeFreq: "daily",
 			Priority:   "0.8",
 		})
@@ -115,19 +124,15 @@ func (sm *SitemapService) buildXML(base string) ([]byte, int) {
 	for _, s := range sm.store.SitesByCategory(0, "") {
 		items = append(items, urlItem{
 			Loc:        fmt.Sprintf("%s/html/ls/%d/%d.html", base, s.CategoryID, s.ID),
-			LastMod:    today,
 			ChangeFreq: "weekly",
 			Priority:   "0.7",
 		})
 	}
 	for _, a := range sm.store.Articles(0) {
-		if a.ExternalURL != "" {
+		if a.Pending || a.ExternalURL != "" {
 			continue
 		}
-		lm := today
-		if len(a.FullTime) >= 10 {
-			lm = a.FullTime[:10]
-		}
+		lm := contentDay(a.FullTime)
 		items = append(items, urlItem{
 			Loc:        fmt.Sprintf("%s/html/update/%d/%d.html", base, a.Kind, a.ID),
 			LastMod:    lm,
@@ -136,10 +141,7 @@ func (sm *SitemapService) buildXML(base string) ([]byte, int) {
 		})
 	}
 	for _, sw := range sm.store.Softwares() {
-		lm := today
-		if len(sw.FullTime) >= 10 {
-			lm = sw.FullTime[:10]
-		}
+		lm := contentDay(sw.FullTime)
 		items = append(items, urlItem{
 			Loc:        fmt.Sprintf("%s/html/update/2/%d.html", base, sw.ID),
 			LastMod:    lm,

@@ -12,7 +12,7 @@
     </div>
 
     <div class="detail-right">
-      <h1 class="detail-title">{{.Site.SubTitle}}</h1>
+      <h1 class="detail-title">{{or .Site.SubTitle .Site.Name}}</h1>
       <div class="detail-meta-grid">
         <div class="meta-item">
           <span class="meta-label">网站打分：</span>

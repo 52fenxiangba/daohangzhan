@@ -473,12 +473,11 @@ func (a *App) buildJSONLD(schemaType, title, desc, urlStr string) template.JS {
 		schemaType = "WebPage"
 	}
 	obj := map[string]any{
-		"@context":     "https://schema.org",
-		"@type":        schemaType,
-		"name":         title,
-		"description":  desc,
-		"url":          urlStr,
-		"dateModified": time.Now().Format("2006-01-02"),
+		"@context":    "https://schema.org",
+		"@type":       schemaType,
+		"name":        title,
+		"description": desc,
+		"url":         urlStr,
 	}
 	if schemaType == "WebApplication" {
 		obj["applicationCategory"] = "UtilitiesApplication"
@@ -812,6 +811,7 @@ func (a *App) handleUpdateDetail(w http.ResponseWriter, r *http.Request) {
 			Canonical:   can,
 			ActiveNav:   "update",
 			JSONLD:      a.buildJSONLD("SoftwareApplication", title, soft.Desc, can),
+			DateUpdate:  contentDay(soft.FullTime),
 			DetailKind:  "software",
 			Software:    soft,
 		})
@@ -848,6 +848,7 @@ func (a *App) handleUpdateDetail(w http.ResponseWriter, r *http.Request) {
 		Canonical:   can,
 		ActiveNav:   "update",
 		JSONLD:      a.buildJSONLD("WebPage", title, art.Summary, can),
+		DateUpdate:  contentDay(art.FullTime),
 		DetailKind:  "article",
 		Article:     art,
 	})
