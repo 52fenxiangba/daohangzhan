@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"daohangzhan/internal/localalias"
 
 	"encoding/json"
 	"errors"
@@ -182,7 +183,14 @@ func (p *proxyManager) run(client *http.Client, r *http.Request, n proxyNode, mo
 	if !n.Enabled {
 		return nil, errors.New("代理节点不存在或未启用")
 	}
-	endpoint := &url.URL{Scheme: n.Kind, Host: net.JoinHostPort(n.Host, fmt.Sprint(n.Port))}
+	host := n.Host
+	if net.ParseIP(host) == nil {
+		if !localalias.Valid(host) {
+			return nil, errors.New("代理域名须解析至 127.0.0.1")
+		}
+		host = "127.0.0.1"
+	}
+	endpoint := &url.URL{Scheme: n.Kind, Host: net.JoinHostPort(host, fmt.Sprint(n.Port))}
 	if n.User != "" {
 		endpoint.User = url.UserPassword(n.User, n.Password)
 	}
@@ -522,8 +530,8 @@ func (s *Store) changeProxy(r *http.Request) (string, error) {
 			}
 			n := proxyNode{backup, id, field("name"), field("kind"), field("host"), field("user"), r.PostFormValue("password"), num(field("port")), enabled}
 			ip := net.ParseIP(n.Host)
-			if n.Name == "" || len(n.Name) > 100 || ip == nil || (!ip.IsLoopback() && (isDisallowedIP(ip) || !ip.IsGlobalUnicast())) || n.Port < 1 || n.Port > 65535 || (n.Kind != "socks5" && n.Kind != "http") {
-				return "", errors.New("请检查名称、协议、IP 和端口，仅支持回环或公网 IP")
+			if n.Name == "" || len(n.Name) > 100 || (ip == nil && !localalias.Valid(n.Host)) || (ip != nil && !ip.IsLoopback() && (isDisallowedIP(ip) || !ip.IsGlobalUnicast())) || n.Port < 1 || n.Port > 65535 || (n.Kind != "socks5" && n.Kind != "http") {
+				return "", errors.New("请检查名称、协议、端口和地址，支持回环或公网 IP、指向 127.0.0.1 的本地域名")
 			}
 			if ok && n.Password == "" && field("clear") == "" {
 				if old.Password != "" && (n.Host != old.Host || n.Port != old.Port || n.Kind != old.Kind || n.User != old.User) {

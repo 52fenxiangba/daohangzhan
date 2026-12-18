@@ -80,7 +80,7 @@
 {{template "opsToken" $}}<input type="hidden" name="id" value="{{.ID}}">
 <label>节点名称<input name="name" required value="{{.Name}}" placeholder="国内 01"></label>
 <label>协议<select name="kind"><option value="socks5">SOCKS5</option><option value="http" {{if eq .Kind "http"}}selected{{end}}>HTTP</option></select></label>
-<label>代理 IP<input required name="host" value="{{.Host}}"></label>
+<label>代理 IP 或本地域名（须指向 127.0.0.1）<input required name="host" value="{{.Host}}"></label>
 <label>端口<input type="number" required name="port" min="1" max="65535" value="{{.Port}}"></label>
 <label>代理账号<input name="user" autocomplete="off" value="{{.User}}"></label>
 <label>代理密码<input name="password" type="password" autocomplete="new-password" placeholder="{{if .HasPassword}}已设置，留空保留{{else}}无认证时请清空账号{{end}}"></label>
