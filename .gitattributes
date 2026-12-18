@@ -1,1 +1,2 @@
 cmd/proxyhub/install.sh text eol=lf
+cmd/proxyhub/aihot/*.sh text eol=lf
