@@ -37,6 +37,11 @@
 </section>
 
 <main class="container index-main">
+  <details id="personal" class="panel-box personal" hidden>
+    <summary>我的收藏与足迹 <small>仅保存在此浏览器</small></summary>
+    <div id="personal-lists"></div>
+    <button id="history-switch" type="button">暂停记录</button>
+  </details>
 {{range .Blocks}}{{if and (eq .Key "gold") (not .Off)}}{{with $.ForBlock .}}
   <!-- 黄金推荐位（后台可自助配置 6 席）-->
   <section class="panel-box spot-bar">

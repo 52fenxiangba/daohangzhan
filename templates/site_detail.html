@@ -10,6 +10,7 @@
       </div>
       <a href="{{.Site.URL}}" target="_blank" rel="noopener noreferrer" class="btn-solid-primary">直接访问</a>
       <a href="/html/ls/{{.Site.CategoryID}}.html" class="btn-outline-primary">类似网站</a>
+      <button id="save-site" class="personal-save" data-name="{{.Site.Name}}" data-path="{{siteDetailURL .Site}}" hidden>收藏网站</button>
     </div>
 
     <div class="detail-right">

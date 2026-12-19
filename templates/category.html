@@ -33,6 +33,10 @@
     {{end}}
   </section>
 
+  {{if or .Articles .Tools}}<section class="panel-box personal">
+    {{if .Tools}}<h2 class="box-title">相关工具</h2><div class="personal-items">{{range .Tools}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">{{.Name}}</a>{{end}}</div>{{end}}
+    {{if .Articles}}<h2 class="box-title">相关文章</h2><div class="personal-items">{{range .Articles}}<a href="/html/update/{{.Kind}}/{{.ID}}.html">{{.Title}}</a>{{end}}</div>{{end}}
+  </section>{{end}}
   <section class="lists">
     {{if .Sites}}
     <div class="cat-big-grid" id="catBigGrid" data-batch="15" data-total="{{len .Sites}}">
@@ -73,8 +77,8 @@
       <span class="flow-spinner" aria-hidden="true"></span>
       <span class="flow-sentinel-text" id="flowSentinelText">下滑自动瀑布加载更多（已显示 15 / 共 {{len .Sites}} 个）</span>
     </div>
-    {{else}}
-    <div class="flow-more-hint">已展示全部 {{len .Sites}} 个站点 · 没有更多了</div>
+    {{else if eq .Listing.Pages 1}}
+    <div class="flow-more-hint">已展示全部 {{len .Sites}} 个站点</div>
     {{end}}
     {{else}}
     <div class="empty-state panel-box">

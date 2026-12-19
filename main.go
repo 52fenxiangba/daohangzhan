@@ -362,6 +362,18 @@ func (a *App) routes() http.Handler {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))))
 
 	mux.HandleFunc("GET /{$}", a.cachedIndex)
+	mux.HandleFunc("GET /api/site-suggest", func(w http.ResponseWriter, r *http.Request) {
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		names := []string{}
+		if q != "" && len(q) <= 144 {
+			sites, _ := a.store.sitePage(0, q, "", 1, 8)
+			for _, st := range sites {
+				names = append(names, st.Name)
+			}
+		}
+		w.Header().Set("Cache-Control", "private, max-age=30")
+		writeJSON(w, 200, map[string]any{"names": names})
+	})
 	mux.HandleFunc("GET /html/ls/", a.handleLS)
 	mux.HandleFunc("GET /go/{id}", a.handleGo)
 	mux.HandleFunc("GET /article-go/{id}", a.handleArticleGo)
@@ -613,9 +625,30 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 		matches := a.store.SitesByCategory(catID, q)
 		sites, pager := listPage(r, matches, 60, "q")
 		pager.Total = len(matches)
+		var tools []ToolItem
+		var articles []Article
+		if q != "" && pager.Page == 1 && catID == 0 {
+			term := strings.ToLower(q)
+			for _, t := range a.store.Tools() {
+				if isSafeHTTPURL(t.URL) && strings.Contains(strings.ToLower(t.Name+" "+t.ShortName+" "+t.Desc), term) {
+					tools = append(tools, t)
+				}
+				if len(tools) >= 6 {
+					break
+				}
+			}
+			for _, art := range a.store.Articles(0) {
+				if art.Kind != 2 && strings.Contains(strings.ToLower(art.Title), term) {
+					articles = append(articles, art)
+				}
+				if len(articles) >= 6 {
+					break
+				}
+			}
+		}
 		if q != "" && pager.Page == 1 && r.Method == "GET" {
 			kind := "search"
-			if len(matches) == 0 {
+			if len(matches)+len(tools)+len(articles) == 0 {
 				kind = "miss"
 			}
 			a.store.track(kind, q, 0)
@@ -634,6 +667,7 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 			totalCount += n
 		}
 		a.render(w, "category.html", PageData{
+			Tools: tools, Articles: articles,
 			Title: first(cur.SEOTitle, trimTitle32(title)), Description: first(cur.SEODescription, desc), Keywords: first(cur.SEOKeywords, cur.Name+",网址分类,技术导航站"),
 			Canonical:       can,
 			ActiveNav:       "category",
