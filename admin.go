@@ -1828,6 +1828,8 @@ func (a *App) handleAdminR2Save(w http.ResponseWriter, r *http.Request) {
 	}
 	enabled := r.FormValue("r2_enabled") == "1" || r.FormValue("r2_enabled") == "on"
 	cfg := R2Config{
+		DetailMode: r.FormValue("detail_mode"), BannerMode: r.FormValue("banner_mode"),
+		ArticleMode: r.FormValue("article_mode"), PageMode: r.FormValue("page_mode"),
 		Enabled:         enabled,
 		AccountID:       r.FormValue("account_id"),
 		Endpoint:        r.FormValue("endpoint"),
@@ -1888,6 +1890,9 @@ func (a *App) handleAdminR2Upload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
+	cfg := a.store.Settings().R2
+	mode := map[string]string{"detail": cfg.DetailMode, "banner": cfg.BannerMode, "article": cfg.ArticleMode, "page": cfg.PageMode}[r.FormValue("module")]
+	ctx = context.WithValue(ctx, imagePolicy{}, mode)
 	// 1. 远程图片 URL 自动转存
 	if imgURL := strings.TrimSpace(r.FormValue("image_url")); imgURL != "" {
 		res, err := a.media.MirrorImageURL(ctx, imgURL, r.FormValue("referer"))

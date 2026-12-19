@@ -165,6 +165,12 @@ func (m *MediaStorageService) UploadBytes(ctx context.Context, data []byte, _ st
 		}
 	}
 
+	if ctx.Value(imagePolicy{}) == "strict" {
+		if r2Err == "" {
+			r2Err = "未启用或配置不完整"
+		}
+		return UploadResult{}, fmt.Errorf("仅 R2 模式上传失败，未保存到本地：%s", r2Err)
+	}
 	// 本地媒体目录降级存储
 	if m.mediaDir != "" {
 		if err := os.MkdirAll(m.mediaDir, 0o755); err != nil {
@@ -212,9 +218,13 @@ func (m *MediaStorageService) MirrorImageURL(ctx context.Context, rawURL, refere
 		}
 	}
 
-	m.mu.Lock()
 	mode, _ := ctx.Value(imagePolicy{}).(string)
 	key := mode + "|" + u.String()
+	if m.store != nil {
+		cfg := m.store.Settings().R2
+		key = fmt.Sprintf("%t|%s|%s|%s|%s|%s|%s", cfg.Enabled, cfg.AccountID, cfg.Endpoint, cfg.Bucket, cfg.PublicBaseURL, cfg.KeyPrefix, key)
+	}
+	m.mu.Lock()
 	if cached, ok := m.urlCache[key]; ok {
 		m.mu.Unlock()
 		return cached, nil
@@ -275,7 +285,9 @@ func (m *MediaStorageService) MirrorImageURL(ctx context.Context, rawURL, refere
 	if len(m.urlCache) > 2000 {
 		m.urlCache = make(map[string]UploadResult)
 	}
-	m.urlCache[key] = res
+	if res.R2Error == "" {
+		m.urlCache[key] = res
+	}
 	m.mu.Unlock()
 	return res, nil
 }

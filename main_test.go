@@ -1058,6 +1058,12 @@ func TestMirrorImageAntiHotlink567AndR2Error(t *testing.T) {
 		t.Fatalf("保存 R2 配置失败: %v", err)
 	}
 	res2, err := media.UploadBytes(context.Background(), validPNG, "image/png")
+	if _, strictErr := media.UploadBytes(context.WithValue(context.Background(), imagePolicy{}, "strict"), validPNG, ""); strictErr == nil || !strings.Contains(strictErr.Error(), "未保存到本地") {
+		t.Fatal(strictErr)
+	}
+	if local, localErr := media.UploadBytes(context.WithValue(context.Background(), imagePolicy{}, "local"), validPNG, ""); localErr != nil || local.Storage != "local" || local.R2Error != "" {
+		t.Fatal(localErr)
+	}
 	if err != nil || res2.Storage != "local" || !strings.Contains(res2.R2Error, "403") {
 		t.Fatalf("R2 失败降级或错误诊断异常: res=%+v err=%v", res2, err)
 	}
@@ -2111,7 +2117,6 @@ func TestHomeSlotIndependence(t *testing.T) {
 		}
 	}
 }
-
 
 func TestRandomInitialAdminPasswordAndPreservation(t *testing.T) {
 	dir := t.TempDir()

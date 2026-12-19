@@ -155,6 +155,10 @@ type FooterLink struct {
 
 // R2Config 保存 Cloudflare R2 对象存储与上传接口凭据。
 type R2Config struct {
+	DetailMode      string `json:"detail_mode,omitempty"`
+	BannerMode      string `json:"banner_mode,omitempty"`
+	ArticleMode     string `json:"article_mode,omitempty"`
+	PageMode        string `json:"page_mode,omitempty"`
 	Enabled         bool   `json:"enabled"`
 	AccountID       string `json:"account_id,omitempty"`
 	Endpoint        string `json:"endpoint,omitempty"`
@@ -1060,6 +1064,14 @@ func (s *Store) UpdateFooter(copyright, icp, icpURL, disclaimer string, links []
 }
 
 func (s *Store) UpdateR2Config(cfg R2Config) error {
+	for _, mode := range []string{cfg.DetailMode, cfg.BannerMode, cfg.ArticleMode, cfg.PageMode} {
+		if mode != "" && mode != "local" && mode != "strict" {
+			return errors.New("无效图片存储方式")
+		}
+		if mode == "strict" && !cfg.Enabled {
+			return errors.New("仅 R2 模式需要先启用 R2，或将模块改为跟随全局")
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old := s.data.Settings.R2
@@ -1083,7 +1095,11 @@ func (s *Store) UpdateR2Config(cfg R2Config) error {
 		}
 	}
 	s.data.Settings.R2 = cfg
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		s.data.Settings.R2 = old
+		return err
+	}
+	return nil
 }
 
 func (s *Store) UpdateSinglePages(cfg SinglePageConfig) error {

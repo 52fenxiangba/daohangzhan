@@ -1489,7 +1489,11 @@
             <option value="1" {{if .Settings.R2.Enabled}}selected{{end}}>启用自动上传至 Cloudflare R2</option>
           </select>
         </label>
-        <label>Account ID<input type="text" name="account_id" value="{{.Settings.R2.AccountID}}" placeholder="Cloudflare Account ID"></label>
+        <p class="adm-span-2">以下设置仅影响新上传，不迁移旧图。采集图片仍按信源规则处理，外站 ICO 继续使用远程地址。</p>
+<label>站点详情自定义图片<select name="detail_mode"><option value="">跟随全局（R2 失败转本地）</option><option value="strict" {{if eq .Settings.R2.DetailMode "strict"}}selected{{end}}>仅 R2（失败停止）</option><option value="local" {{if eq .Settings.R2.DetailMode "local"}}selected{{end}}>仅本地</option></select></label>
+<label>首页横幅图片<select name="banner_mode"><option value="">跟随全局（R2 失败转本地）</option><option value="strict" {{if eq .Settings.R2.BannerMode "strict"}}selected{{end}}>仅 R2（失败停止）</option><option value="local" {{if eq .Settings.R2.BannerMode "local"}}selected{{end}}>仅本地</option></select></label>
+<label>文章编辑器图片<select name="article_mode"><option value="">跟随全局（R2 失败转本地）</option><option value="strict" {{if eq .Settings.R2.ArticleMode "strict"}}selected{{end}}>仅 R2（失败停止）</option><option value="local" {{if eq .Settings.R2.ArticleMode "local"}}selected{{end}}>仅本地</option></select></label>
+<label>单页编辑器图片<select name="page_mode"><option value="">跟随全局（R2 失败转本地）</option><option value="strict" {{if eq .Settings.R2.PageMode "strict"}}selected{{end}}>仅 R2（失败停止）</option><option value="local" {{if eq .Settings.R2.PageMode "local"}}selected{{end}}>仅本地</option></select></label><label>Account ID<input type="text" name="account_id" value="{{.Settings.R2.AccountID}}" placeholder="Cloudflare Account ID"></label>
         <label>自定义 S3 Endpoint（选填）<input type="url" name="endpoint" value="{{.Settings.R2.Endpoint}}" placeholder="留空自动按 Account ID 组装"></label>
         <label>Bucket 存储桶名称<input type="text" name="bucket" value="{{.Settings.R2.Bucket}}" placeholder="my-nav-bucket"></label>
         <label>Access Key ID<input type="text" name="access_key_id" value="{{.Settings.R2.AccessKeyID}}" placeholder="R2 S3 Access Key ID"></label>
@@ -1933,23 +1937,23 @@
     var pageCSRFEl = document.querySelector('input[name="csrf_token"]');
     var pageCSRF = pageCSRFEl ? pageCSRFEl.value : "";
 
-    function uploadFileToMedia(file, cb) {
+    function uploadFileToMedia(file, cb, module) {
       var fd = new FormData();
-      fd.append("csrf_token", pageCSRF);
+      fd.append("csrf_token", pageCSRF); fd.append("module",module);
       fd.append("file", file);
       fetch(adminBase + "/api/r2/upload", { method: "POST", body: fd })
         .then(function (r) { return r.json(); })
-        .then(function (d) { cb(d); })
+        .then(function (d) { if(d.r2_error) alert("R2 上传失败，已保存本地："+d.r2_error);cb(d); })
         .catch(function () { cb({ ok: false, error: "上传请求失败" }); });
     }
 
-    function pickAndUploadImage(cb) {
+    function pickAndUploadImage(module, cb) {
       var inp = document.createElement("input");
       inp.type = "file";
       inp.accept = "image/*";
       inp.onchange = function () {
         if (!inp.files || !inp.files[0]) return;
-        uploadFileToMedia(inp.files[0], cb);
+        uploadFileToMedia(inp.files[0], cb, module);
       };
       inp.click();
     }
@@ -1958,8 +1962,8 @@
       btn.addEventListener("click", function () {
         var row = btn.closest("tr") || btn.parentElement;
         var targetInput = row ? row.querySelector(".adm-upload-target") : null;
-        if (!targetInput) return;
-        pickAndUploadImage(function (d) {
+        if (!targetInput) return; var module=targetInput.name==="detail_image"?"detail":"banner";
+        pickAndUploadImage(module,function (d) {
           if (d && d.ok && d.url) {
             targetInput.value = d.url;targetInput.dispatchEvent(new Event("input"));
           } else {
@@ -1973,7 +1977,7 @@
       var editor = wrap.querySelector(".adm-rte-editor");
       var source = wrap.querySelector(".adm-rte-source");
       var toolbar = wrap.querySelector(".adm-rte-toolbar");
-      if (!editor || !source || !toolbar) return;
+      if (!editor || !source || !toolbar) return; var module=source.name==="content_html"?"article":"page";
 
       if (source.value.trim() !== "") {
         editor.innerHTML = source.value;
@@ -2013,7 +2017,7 @@
           document.execCommand("insertHTML", false, '<table class="ad-price-table"><thead><tr><th>栏目</th><th>说明</th></tr></thead><tbody><tr><td>示例行</td><td>填写内容</td></tr></tbody></table><p></p>');
           syncToSource();
         } else if (action === "upload-img") {
-          pickAndUploadImage(function (d) {
+          pickAndUploadImage(module,function (d) {
             if (d && d.ok && d.url) {
               editor.focus();
               document.execCommand("insertHTML", false, '<p><img src="' + d.url + '" alt="配图"></p>');
@@ -2027,12 +2031,13 @@
           if (!imgURL) return;
           var p = new URLSearchParams();
           p.set("csrf_token", pageCSRF);
-          p.set("image_url", imgURL);
+          p.set("image_url", imgURL);p.set("module",module);
           fetch(adminBase + "/api/r2/upload", {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: p.toString()
           }).then(function (r) { return r.json(); }).then(function (d) {
+            if(d.r2_error) alert("R2 上传失败，已保存本地："+d.r2_error);
             if (d && d.ok && d.url) {
               editor.focus();
               document.execCommand("insertHTML", false, '<p><img src="' + d.url + '" alt="配图"></p>');
