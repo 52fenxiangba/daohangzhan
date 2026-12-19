@@ -94,6 +94,7 @@ func (am *AdminAuth) Delete(sid string) {
 
 // AdminPageData 为后台管理模板渲染上下文。
 type AdminPageData struct {
+	Overview    overview
 	Report      seoReport
 	Proxy       proxyView
 	Ops         OpsData
@@ -166,6 +167,18 @@ func (a *App) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/logout", a.handleAdminLogout)
 
 	mux.HandleFunc("GET /admin", a.handleAdminDashboard)
+	mux.HandleFunc("GET /admin/traffic.csv", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := a.requireAdmin(w, r); !ok {
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Disposition", `attachment; filename="traffic.csv"`)
+		fmt.Fprintln(w, "\ufeff日期,页面访问,有效站点访问,搜索次数,无结果搜索")
+		for _, d := range a.store.overview(time.Now()).Days {
+			fmt.Fprintf(w, "%s,%d,%d,%d,%d\r\n", d.Day, d.Visits, d.Clicks, d.Searches, d.Misses)
+		}
+	})
 	mux.HandleFunc("GET /admin/", a.handleAdminDashboard)
 
 	mux.HandleFunc("GET /admin/sites", a.handleAdminSites)
@@ -437,6 +450,7 @@ func (a *App) handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	data := a.baseAdminData(r, sess, "dashboard", "控制台概览 - 技术导航后台")
 	data.TopSites = a.store.TopSites("today", 8)
+	data.Overview = a.store.overview(time.Now())
 	data.Submissions = a.store.Submissions()
 	a.renderAdmin(w, "admin.html", data)
 }

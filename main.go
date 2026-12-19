@@ -608,12 +608,18 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 			cur = c
 		}
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
-		if q != "" {
-			a.store.track("search", q, 0)
-		}
 		title := fmt.Sprintf("%s分类导航 - 技术导航站", cur.Name)
 		desc := fmt.Sprintf("技术导航站%s分类精选站点目录，汇集高质量常用网址与实用资源。", cur.Name)
-		sites, pager := listPage(r, a.store.SitesByCategory(catID, q), 60, "q")
+		matches := a.store.SitesByCategory(catID, q)
+		sites, pager := listPage(r, matches, 60, "q")
+		pager.Total = len(matches)
+		if q != "" && pager.Page == 1 && r.Method == "GET" {
+			kind := "search"
+			if len(matches) == 0 {
+				kind = "miss"
+			}
+			a.store.track(kind, q, 0)
+		}
 		if pager.Page == 0 {
 			http.NotFound(w, r)
 			return

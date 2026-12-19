@@ -397,6 +397,7 @@ type StoreData struct {
 	IndexKey, BaiduToken string
 	Traffic              []Traffic
 	Searches             map[string]int
+	Unmatched            map[string]int `json:"unmatched,omitempty"`
 	SEO                  map[string]SEOFields
 	PreviousSEO          map[string]SEOFields `json:"previous_seo,omitempty"`
 	HotWords             []string

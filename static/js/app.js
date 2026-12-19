@@ -283,5 +283,4 @@
  const track=(event,id,q='')=>navigator.sendBeacon?.('/api/events',new URLSearchParams({event,id,q}))
  const obs='IntersectionObserver' in window?new IntersectionObserver(items=>items.forEach(i=>{if(i.isIntersecting){track('impression',i.target.dataset.banner);obs.unobserve(i.target)}}),{threshold:0.5}):null
  document.querySelectorAll('[data-banner]').forEach(a=>{if(obs)obs.observe(a);else track('impression',a.dataset.banner);a.addEventListener('click',()=>track('ad',a.dataset.banner))})
- document.querySelector('#heroSearchBtn')?.addEventListener('click',()=>track('search',0,document.querySelector('#heroSearchInput').value))
 })()

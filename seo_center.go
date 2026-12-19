@@ -335,6 +335,7 @@ func (a *App) seoCenter(w http.ResponseWriter, r *http.Request) {
 }
 
 type listing struct {
+	Total                 int
 	Page, Pages           int
 	Prev, Next, Canonical string
 }

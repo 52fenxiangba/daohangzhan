@@ -17,6 +17,7 @@ import (
 
 type SEOFields struct{ Title, Keywords, Description string }
 type Traffic struct {
+	Misses                   int
 	Day                      string
 	Visits, Clicks, Searches int
 	Ads, AdClicks            [3]int
@@ -29,8 +30,11 @@ type Term struct {
 func (s *Store) terms() []Term {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return topTerms(s.data.Searches)
+}
+func topTerms(counts map[string]int) []Term {
 	var out []Term
-	for k, n := range s.data.Searches {
+	for k, n := range counts {
 		out = append(out, Term{k, n})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -54,12 +58,21 @@ func (s *Store) track(kind, word string, id int) {
 		d.Visits++
 	case "click":
 		d.Clicks++
-	case "search":
+	case "search", "miss":
 		word = strings.TrimSpace(word)
 		if word == "" || len([]rune(word)) > 48 {
 			return
 		}
 		d.Searches++
+		if kind == "miss" {
+			d.Misses++
+			if s.data.Unmatched == nil {
+				s.data.Unmatched = map[string]int{}
+			}
+			if len(s.data.Unmatched) < 1000 || s.data.Unmatched[word] > 0 {
+				s.data.Unmatched[word]++
+			}
+		}
 		if s.data.Searches == nil {
 			s.data.Searches = map[string]int{}
 		}
@@ -150,7 +163,7 @@ func (a *App) growthRoutes(m *http.ServeMux) {
 			return
 		}
 		switch k := r.PostForm.Get("event"); k {
-		case "search", "ad", "impression":
+		case "ad", "impression":
 			a.store.track(k, r.PostForm.Get("q"), num(r.PostForm.Get("id")))
 		}
 		w.WriteHeader(204)

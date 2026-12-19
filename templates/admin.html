@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{.Title}}</title>
-  <link rel="stylesheet" href="/static/css/admin.css">
+  <link rel="stylesheet" href="/static/css/admin.css?v=1.20.0">
 </head>
 <body class="admin-body" data-admin-base="{{.AdminBase}}">
   <aside class="adm-sidebar">
@@ -59,6 +59,31 @@
     {{if .ErrMsg}}<div class="adm-alert adm-alert-err">{{.ErrMsg}}</div>{{end}}
 
     {{if eq .Section "seo"}}{{template "seo" .}}{{else if eq .Section "proxy"}}{{template "proxy" .}}{{else if eq .Section "ops"}}{{template "ops" .}}{{else if eq .Section "dashboard"}}
+    {{with .Overview}}
+    <section class="adm-panel">
+      <div class="adm-panel-head"><h2>近 30 天页面访问</h2><a class="adm-link" href="{{$.AdminBase}}/traffic.csv">导出 CSV</a></div>
+      <div class="traffic-bars" role="img" aria-label="近三十天页面访问，左侧最早，下方可查看每日数据">
+        {{range .Days}}<div title="{{.Day}} · {{.Visits}} 次"><svg viewBox="0 0 1 {{or $.Overview.Peak 1}}" preserveAspectRatio="none"><rect width="1" height="{{.Visits}}"/></svg></div>{{end}}
+      </div>
+      <div class="traffic-labels"><span>{{(index .Days 0).Day}}</span><span>日峰值 {{.Peak}}</span><span>{{.Today.Day}}</span></div>
+      <details><summary>每日明细 · 无记录日期按 0 显示</summary><div style="overflow:auto"><table class="adm-table">
+        <thead><tr><th>日期</th><th>页面访问</th><th>有效站点访问</th><th>搜索</th><th>无结果</th></tr></thead><tbody>
+        {{range .Days}}<tr><td>{{.Day}}</td><td>{{.Visits}}</td><td>{{.Clicks}}</td><td>{{.Searches}}</td><td>{{.Misses}}</td></tr>{{end}}
+      </tbody></table></div></details>
+    </section>
+    <section class="adm-kpi-grid">
+      <div class="adm-kpi-card"><span>今日页面访问</span><strong>{{.Today.Visits}}</strong></div>
+      <div class="adm-kpi-card"><span>昨日页面访问</span><strong>{{.Yesterday.Visits}}</strong></div>
+      <div class="adm-kpi-card"><span>今日站内搜索</span><strong>{{.Today.Searches}}</strong></div>
+      <div class="adm-kpi-card"><span>今日无结果</span><strong>{{.Today.Misses}}</strong></div>
+      <div class="adm-kpi-card"><span>异常信源</span><strong>{{$.Stats.FailedCrawlSources}}</strong></div>
+      <div class="adm-kpi-card"><span>疑似失效网站</span><strong>{{$.Stats.DeadSiteCount}}</strong></div>
+    </section>
+    <section class="adm-grid-2">
+      <div class="adm-panel"><h2>累计热门搜索</h2>{{range .Popular}}<p class="traffic-term">{{.Word}} <b>{{.Count}}</b></p>{{else}}暂无搜索{{end}}</div>
+      <div class="adm-panel"><h2>累计无结果搜索 · 含分类内搜索</h2>{{range .Unmatched}}<p class="traffic-term">{{.Word}} <b>{{.Count}}</b></p>{{else}}暂无记录{{end}}</div>
+    </section>
+    {{end}}
     <section class="adm-kpi-grid">
       <div class="adm-kpi-card"><span>收录站点总数</span><strong>{{.Stats.SiteCount}}</strong></div>
       <div class="adm-kpi-card"><span>导航分类数</span><strong>{{.Stats.CategoryCount}}</strong></div>

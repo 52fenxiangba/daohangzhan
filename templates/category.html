@@ -27,7 +27,7 @@
 
     {{if .Query}}
     <div class="cat-search-bar">
-      <span>当前检索关键词：“<strong>{{.Query}}</strong>”，共命中 {{len .Sites}} 个站点</span>
+      <span>当前检索关键词：“<strong>{{.Query}}</strong>”，共命中 {{.Listing.Total}} 个站点</span>
       <a href="/html/ls/{{.CurrentCategory.ID}}.html">清空搜索</a>
     </div>
     {{end}}
