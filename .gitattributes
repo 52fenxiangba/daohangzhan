@@ -1,3 +1,4 @@
 cmd/proxyhub/install.sh text eol=lf
 cmd/proxyhub/aihot/*.sh text eol=lf
 cmd/proxyhub/upgrade.sh text eol=lf
+scripts/replace-server-email.sh text eol=lf

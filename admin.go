@@ -382,7 +382,7 @@ func (a *App) handleAdminLoginPost(w http.ResponseWriter, r *http.Request) {
 	if !a.store.VerifyAdmin(user, pass) {
 		a.renderAdmin(w, "admin_login.html", map[string]any{
 			"Title":     "后台登录 - 技术导航站",
-			"ErrMsg":    "账号或密码错误，默认账号 admin / admin123",
+			"ErrMsg":    "账号或密码错误",
 			"AdminBase": a.store.AdminPath(),
 		})
 		return

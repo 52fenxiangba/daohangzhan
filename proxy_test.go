@@ -128,7 +128,7 @@ func TestProxyPrivatePersistence(t *testing.T) {
 	if w.Code != 302 {
 		t.Fatal(w.Code)
 	}
-	cookie := loginAdminHelper(t, app, h, "/admin/login", "admin", "admin123")
+	cookie := loginAdminHelper(t, app, h, "/admin/login", "admin", s.InitialAdminPassword())
 	form := url.Values{"action": {"save"}, "name": {"demo"}, "kind": {"socks5"}, "host": {"127.0.0.1"}, "port": {"1080"}, "user": {"u"}, "password": {"not-rendered"}, "enabled": {"on"}}
 	req := func() *http.Request {
 		r := httptest.NewRequest("POST", "/admin/proxy", strings.NewReader(form.Encode()))

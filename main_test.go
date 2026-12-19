@@ -215,7 +215,7 @@ func TestAdminAuthAndCRUD(t *testing.T) {
 	// 2. 缺验证码与错误密码拒绝
 	reqNoCap := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(url.Values{
 		"username": {"admin"},
-		"password": {"admin123"},
+		"password": {store.InitialAdminPassword()},
 	}.Encode()))
 	reqNoCap.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recNoCap := httptest.NewRecorder()
@@ -240,7 +240,7 @@ func TestAdminAuthAndCRUD(t *testing.T) {
 	}
 
 	// 3. 正确登录获取 Cookie
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	// 4. 访问后台页面并提取 CSRF Token
 	reqDash := httptest.NewRequest(http.MethodGet, "/admin", nil)
@@ -394,7 +394,7 @@ func TestFaviconFetchAndSecurity(t *testing.T) {
 	}
 
 	// 登录后台调用 /admin/api/fetch-favicon
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", app.store.InitialAdminPassword())
 
 	reqDash := httptest.NewRequest(http.MethodGet, "/admin/sites", nil)
 	reqDash.AddCookie(adminCookie)
@@ -587,7 +587,7 @@ func TestCrawlerAdaptersPreviewAndAdminFlow(t *testing.T) {
 	}
 
 	// 3. 登录后台 -> Dry-run 预览（不落库）-> 保存信源 -> 立即抓取 -> 重复抓取去重 -> 前台直跳原文验证
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	reqCrawlerPage := httptest.NewRequest(http.MethodGet, "/admin/crawler", nil)
 	reqCrawlerPage.AddCookie(adminCookie)
@@ -734,7 +734,7 @@ func TestFooterLocalTechChannelMirrorAndR2API(t *testing.T) {
 	app.media.client = &http.Client{Transport: rt}
 
 	// 1. 登录后台
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	reqSet := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
 	reqSet.AddCookie(adminCookie)
@@ -943,7 +943,7 @@ func TestDaohangtxToolsAndAdminCRUD(t *testing.T) {
 	}
 
 	// 2. 登录后台校验工具增改删与非法协议拦截
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	reqLinks := httptest.NewRequest(http.MethodGet, "/admin/links", nil)
 	reqLinks.AddCookie(adminCookie)
@@ -1000,7 +1000,7 @@ func TestVersionAndAdminDisplay(t *testing.T) {
 		t.Fatalf("currentVersion 格式异常: %q", v)
 	}
 	app, _, handler := newTestApp(t)
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", app.store.InitialAdminPassword())
 
 	reqDash := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	reqDash.AddCookie(adminCookie)
@@ -1074,7 +1074,7 @@ func TestCustomAdminPathHotSwitchAndHideOld(t *testing.T) {
 	}
 
 	// 2. 登录默认 /admin 后台
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	reqSet := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
 	reqSet.AddCookie(adminCookie)
@@ -1152,7 +1152,7 @@ func TestPagesRichTextInitialClicks15DayTrendSitemapAndPromo(t *testing.T) {
 	app, store, handler := newTestApp(t)
 
 	// 1. 登录后台
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	reqPages := httptest.NewRequest(http.MethodGet, "/admin/pages", nil)
 	reqPages.AddCookie(adminCookie)
@@ -1373,7 +1373,7 @@ func TestHomeUpdateInternalLinksAndManualClickSorting(t *testing.T) {
 	}
 
 	// 3. 登录后台验证站点手动设位、置顶/上下移、拖拽 API 重排、清空恢复热度
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	reqSitesPage := httptest.NewRequest(http.MethodGet, "/admin/sites", nil)
 	reqSitesPage.AddCookie(adminCookie)
@@ -1491,14 +1491,14 @@ func TestChannelsEditDeleteCrawlerFaviconAndNonDestructiveUpgrade(t *testing.T) 
 	if len(chs) < 5 {
 		t.Fatalf("默认内置目录数量不足 5: got=%d", len(chs))
 	}
-	if store.Settings().ContactQQ != "52fenxiangba@gamil.com" || store.Settings().SitemapBaseURL != "https://daohang.52fxb.com" {
+	if store.Settings().ContactQQ != "52fenxiangba@gmail.com" || store.Settings().SitemapBaseURL != "https://daohang.52fxb.com" {
 		t.Fatalf("默认联系方式或主域名未更新: qq=%q base=%q", store.Settings().ContactQQ, store.Settings().SitemapBaseURL)
 	}
-	if !strings.Contains(store.Settings().Pages.AdHTML, "52fenxiangba@gamil.com") || !strings.Contains(store.Settings().Pages.RulesHTML, "daohang.52fxb.com") {
+	if !strings.Contains(store.Settings().Pages.AdHTML, "52fenxiangba@gmail.com") || !strings.Contains(store.Settings().Pages.RulesHTML, "daohang.52fxb.com") {
 		t.Fatalf("默认单页或收录条件未更新联系方式/域名")
 	}
 
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	reqContent := httptest.NewRequest(http.MethodGet, "/admin/content", nil)
 	reqContent.AddCookie(adminCookie)
@@ -1757,7 +1757,7 @@ func TestQQDHTXImportAndArticleEditBatchDelete(t *testing.T) {
 
 	// 3. 登录后台验证「编辑第三方与站内已发布文章」和「批量删除已发布文章」
 	app, store, handler := newTestApp(t)
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 
 	reqContent := httptest.NewRequest(http.MethodGet, "/admin/content", nil)
 	reqContent.AddCookie(adminCookie)
@@ -1919,7 +1919,7 @@ func TestSecurityCaptchaActivitySitesBatchAndMonitor(t *testing.T) {
 	}
 
 	// 2. 登录后台验证「活动资讯网」可在后台目录管理且删除后前台左栏消失
-	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", "admin123")
+	adminCookie := loginAdminHelper(t, app, handler, "/admin/login", "admin", store.InitialAdminPassword())
 	reqContent := httptest.NewRequest(http.MethodGet, "/admin/content", nil)
 	reqContent.AddCookie(adminCookie)
 	recContent := httptest.NewRecorder()
@@ -2109,5 +2109,118 @@ func TestHomeSlotIndependence(t *testing.T) {
 		if !found {
 			t.Fatal("站点从分类或排行榜消失")
 		}
+	}
+}
+
+
+func TestRandomInitialAdminPasswordAndPreservation(t *testing.T) {
+	dir := t.TempDir()
+	dbJSON := filepath.Join(dir, "store.json")
+
+	s1, err := openStorage(dbJSON, "sqlite")
+	if err != nil {
+		t.Fatalf("首次初始化 SQLite 失败: %v", err)
+	}
+	pw1 := s1.InitialAdminPassword()
+	if len(pw1) != 32 {
+		t.Fatalf("首次随机管理员密码长度应为 32，实际=%d", len(pw1))
+	}
+	if s1.VerifyAdmin("admin", "admin123") {
+		t.Fatal("不应再接受硬编码默认密码 admin123")
+	}
+	if !s1.VerifyAdmin("admin", pw1) {
+		t.Fatal("首次生成的随机强密码应能通过登录校验")
+	}
+	_ = s1.closeStorage()
+
+	// 再次打开已有 SQLite 不得覆盖密码，且不再返回 InitialAdminPassword
+	s1Reopen, err := openStorage(dbJSON, "sqlite")
+	if err != nil {
+		t.Fatalf("重开 SQLite 失败: %v", err)
+	}
+	if s1Reopen.InitialAdminPassword() != "" {
+		t.Fatalf("重开已有库不应再生成初始密码: %q", s1Reopen.InitialAdminPassword())
+	}
+	if !s1Reopen.VerifyAdmin("admin", pw1) {
+		t.Fatal("重开后原密码应保持不变")
+	}
+
+	// 写入模拟 admin-init.key 后修改密码，应自动清理该文件
+	keyPath := filepath.Join(dir, "admin-init.key")
+	if err := os.WriteFile(keyPath, []byte(pw1+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s1Reopen.UpdateAdminPassword(pw1, "NewStrongPass!2026"); err != nil {
+		t.Fatalf("修改管理员密码失败: %v", err)
+	}
+	if _, err := os.Stat(keyPath); !os.IsNotExist(err) {
+		t.Fatalf("修改密码后应自动清理 admin-init.key")
+	}
+	if !s1Reopen.VerifyAdmin("admin", "NewStrongPass!2026") {
+		t.Fatal("修改后的新密码校验失败")
+	}
+	_ = s1Reopen.closeStorage()
+
+	// 验证第二个全新实例生成的密码不同
+	s2, err := NewStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pw2 := s2.InitialAdminPassword(); len(pw2) != 32 || pw2 == pw1 {
+		t.Fatalf("第二次随机密码异常: %q vs %q", pw2, pw1)
+	}
+}
+
+func TestMigrateLegacyTypoEmail(t *testing.T) {
+	dir := t.TempDir()
+	jsonPath := filepath.Join(dir, "store.json")
+
+	baseStore, err := NewStore("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := baseStore.data
+	data.SchemaVersion = 2
+	data.Settings.ContactQQ = "52fenxiangba@gamil.com"
+	data.Settings.Pages.AdHTML = "<p>联系: <strong>52fenxiangba@gamil.com</strong></p>"
+	if len(data.Sites) > 1 {
+		data.Sites[0].QQ = "52fenxiangba@gamil.com"
+		data.Sites[1].QQ = "custom@other.test"
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jsonPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	migrated, err := openStorage(jsonPath, "sqlite")
+	if err != nil {
+		t.Fatalf("迁移旧版库失败: %v", err)
+	}
+	defer migrated.closeStorage()
+
+	if migrated.data.SchemaVersion != currentSchemaVersion {
+		t.Fatalf("SchemaVersion 应升级到 %d，实际=%d", currentSchemaVersion, migrated.data.SchemaVersion)
+	}
+	if migrated.Settings().ContactQQ != "52fenxiangba@gmail.com" {
+		t.Fatalf("ContactQQ 未迁移: %q", migrated.Settings().ContactQQ)
+	}
+	if strings.Contains(migrated.Settings().Pages.AdHTML, "gamil.com") || !strings.Contains(migrated.Settings().Pages.AdHTML, "52fenxiangba@gmail.com") {
+		t.Fatalf("AdHTML 未迁移: %q", migrated.Settings().Pages.AdHTML)
+	}
+	if s0 := migrated.SitesByCategory(0, "")[0]; s0.QQ == "52fenxiangba@gamil.com" {
+		t.Fatalf("站点旧邮箱未迁移: %q", s0.QQ)
+	}
+	var customKept bool
+	for _, st := range migrated.SitesByCategory(0, "") {
+		if st.QQ == "custom@other.test" {
+			customKept = true
+			break
+		}
+	}
+	if !customKept {
+		t.Fatal("自定义站点联系邮箱不应被覆盖")
 	}
 }

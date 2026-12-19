@@ -36,7 +36,7 @@ func TestSEOManagement(t *testing.T) {
 	if get("/admin/seo").Code != 302 {
 		t.Fatal("auth")
 	}
-	cookie := loginAdminHelper(t, app, h, "/admin/login", "admin", "admin123")
+	cookie := loginAdminHelper(t, app, h, "/admin/login", "admin", s.InitialAdminPassword())
 	sess, _ := app.adminAuth.Get(cookie.Value)
 	for _, act := range []string{"pause", "resume"} {
 		form := url.Values{"csrf_token": {sess.CSRFToken}, "id": {"3"}, "action": {act}}

@@ -14,7 +14,7 @@ import (
 
 func TestOperations(t *testing.T) {
 	a, s, h := newTestApp(t)
-	cookie := loginAdminHelper(t, a, h, "/admin/login", "admin", "admin123")
+	cookie := loginAdminHelper(t, a, h, "/admin/login", "admin", s.InitialAdminPassword())
 	req := httptest.NewRequest("GET", "/admin/ops", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()

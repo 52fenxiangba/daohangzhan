@@ -76,6 +76,7 @@ func openStorage(path, mode string) (*Store, error) {
 			return nil, readErr
 		}
 		s.migrateDefaultsLocked()
+		initPass := s.initAdminPass
 		if e = s.persistSQLite(true, false); e != nil {
 			return nil, e
 		}
@@ -88,7 +89,12 @@ func openStorage(path, mode string) (*Store, error) {
 		if e = os.Rename(dbpath, original); e != nil {
 			return nil, e
 		}
-		return openStorage(path, mode)
+		reopened, err := openStorage(path, mode)
+		if err != nil {
+			return nil, err
+		}
+		reopened.initAdminPass = initPass
+		return reopened, nil
 	} else {
 		if e = s.readSQLite(); e != nil {
 			return nil, fmt.Errorf("SQLite 读取失败，已停止以保护数据，请检查 %s: %w", dbpath, e)

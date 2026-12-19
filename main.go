@@ -1425,6 +1425,16 @@ func main() {
 	if err := store.EnsureAdminCredentials(*adminUser, *adminPass); err != nil {
 		log.Fatalf("更新管理员凭据失败: %v", err)
 	}
+	if pw := store.InitialAdminPassword(); pw != "" {
+		keyPath := filepath.Join(filepath.Dir(*dataFile), "admin-init.key")
+		if err := os.MkdirAll(filepath.Dir(keyPath), 0o700); err != nil {
+			log.Fatalf("创建初始密码目录失败: %v", err)
+		}
+		if err := os.WriteFile(keyPath, []byte(pw+"\n"), 0o600); err != nil {
+			log.Fatalf("写入初始管理员密码失败: %v", err)
+		}
+		log.Printf("首次初始化已生成随机管理员强密码，账号: %s，密码已保存至: %s（登录修改密码后将自动清理）", store.Settings().AdminUser, keyPath)
+	}
 	if err := store.EnsureAdminPath(*adminPath); err != nil {
 		log.Fatalf("设置自定义后台目录失败: %v", err)
 	}

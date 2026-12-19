@@ -14,6 +14,8 @@ Thumbs.db
 
 *.sqlite
 *.sqlite-*
+*.key
+/data/admin-init.key
 /admin.key
 /hub.json
 /cmd/proxyhub/admin.key

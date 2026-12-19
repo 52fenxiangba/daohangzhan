@@ -98,7 +98,7 @@ const deployDoc = `# 技术导航站 · 宝塔 Linux 面板部署指南
 ## 后台管理与常用维护
 
 - **后台地址**：https://你的域名/admin（建议登录后在「系统设置」修改为自定义目录如 /console-8899，原 /admin 将自动返回 404）
-- **默认账号 / 密码**：admin / admin123（上线后请第一时间在后台「系统设置 -> 修改管理员密码与后台登录目录」更新密码并修改后台目录）
+- **默认账号 / 密码**：默认账号 admin，首次启动自动随机生成 32 位高强度密码并保存在 data/admin-init.key（权限 0600），可通过 cat data/admin-init.key 查看；登录后修改密码将自动清理该文件，建议同步修改后台目录
 - **命令行重置密码或后台目录**：启动命令追加 -admin-user admin -admin-pass 你的新密码 或 -admin-path /admin 重启一次即可覆盖。
 - **恢复纯净默认库**：停止服务并另行备份整个 data 目录，使用空数据目录重新启动。
 - **HTTPS 反向代理提示**：程序已识别 X-Forwarded-Proto，宝塔开启 SSL 后规范链接（canonical）与站点地图（sitemap.xml）会自动输出 https://。
@@ -253,7 +253,7 @@ func collectSharedEntries(rootDir string) ([]archiveEntry, error) {
 		if err != nil {
 			return err
 		}
-		if strings.HasPrefix(d.Name(), "proxy-private.") {
+		if strings.HasPrefix(d.Name(), "proxy-private.") || strings.HasSuffix(strings.ToLower(d.Name()), ".key") {
 			return nil
 		}
 		if d.IsDir() && (path == filepath.Join(dataRoot, "favicons") || path == filepath.Join(dataRoot, "snapshots")) {

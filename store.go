@@ -20,12 +20,13 @@ import (
 )
 
 const (
-	currentSchemaVersion    = 2
+	currentSchemaVersion    = 3
 	seedPackQQDHTX          = "qqdhtx-20261212"
 	seedPackActivityChannel = "activity-channel-20261212"
 	seedPackHomeSlots       = "home-slots-v1"
 	seedPackRemoteIcons     = "remote-icons-v1"
-	defaultContactInfo      = "52fenxiangba@gamil.com"
+	defaultContactInfo      = "52fenxiangba@gmail.com"
+	legacyTypoContactInfo   = "52fenxiangba@gamil.com"
 	defaultSiteHost         = "daohang.52fxb.com"
 	defaultSiteBaseURL      = "https://daohang.52fxb.com"
 )
@@ -415,17 +416,18 @@ type StoreData struct {
 // Store 管理导航站的内存索引与 持久化存储。
 // 单进程独占数据目录，开启多个实例前须改用共享事务存储。
 type Store struct {
-	visits       visitWindow
-	rankVersion  uint64
-	proxies      proxyManager
-	changedSites map[int]bool
-	backend      *sqliteStore
-	version      uint64
-	lookup       *siteLookup
-	dirty        bool
-	mu           sync.RWMutex
-	filePath     string
-	data         StoreData
+	visits        visitWindow
+	rankVersion   uint64
+	proxies       proxyManager
+	changedSites  map[int]bool
+	backend       *sqliteStore
+	version       uint64
+	lookup        *siteLookup
+	dirty         bool
+	mu            sync.RWMutex
+	filePath      string
+	initAdminPass string
+	data          StoreData
 }
 
 // NewStore 加载或初始化默认种子数据文件，并兼容补全旧版数据字段。
@@ -471,10 +473,16 @@ func (s *Store) migrateDefaultsLocked() bool {
 		s.data.Settings.Copyright = seed.Settings.Copyright
 		changed = true
 	}
-	if s.data.Settings.AdminUser == "" || s.data.Settings.AdminPassSHA == "" {
+	if s.data.Settings.AdminUser == "" {
 		s.data.Settings.AdminUser = seed.Settings.AdminUser
-		s.data.Settings.AdminSalt = seed.Settings.AdminSalt
-		s.data.Settings.AdminPassSHA = seed.Settings.AdminPassSHA
+		changed = true
+	}
+	if s.data.Settings.AdminPassSHA == "" || s.data.Settings.AdminSalt == "" {
+		pass := generateStrongPassword()
+		salt, hash := hashPassword(pass)
+		s.data.Settings.AdminSalt = salt
+		s.data.Settings.AdminPassSHA = hash
+		s.initAdminPass = pass
 		changed = true
 	}
 	if s.data.Settings.FooterDisclaimer == "" {
@@ -785,17 +793,12 @@ func (s *Store) migrateDefaultsLocked() bool {
 	}
 
 	// 一次性无损字段升级：仅当仍为旧默认占位值时更新联系方式与默认域名，用户自定义修改保持不变
-	if s.data.SchemaVersion < currentSchemaVersion {
-		if s.data.Settings.ContactQQ == "" || s.data.Settings.ContactQQ == "6595504" {
+	if s.data.SchemaVersion < 2 {
+		if s.data.Settings.ContactQQ == "" {
 			s.data.Settings.ContactQQ = defaultContactInfo
 		}
 		if s.data.Settings.SitemapBaseURL == "" {
 			s.data.Settings.SitemapBaseURL = defaultSiteBaseURL
-		}
-		if strings.Contains(s.data.Settings.Pages.AdHTML, "6595504") {
-			ad := strings.ReplaceAll(s.data.Settings.Pages.AdHTML, "QQ：<strong>6595504</strong>", "：<strong>"+defaultContactInfo+"</strong>")
-			ad = strings.ReplaceAll(ad, "6595504", defaultContactInfo)
-			s.data.Settings.Pages.AdHTML = ad
 		}
 		if strings.Contains(s.data.Settings.Pages.RulesHTML, "www.daohangzhan.com") {
 			s.data.Settings.Pages.RulesHTML = strings.ReplaceAll(s.data.Settings.Pages.RulesHTML, "www.daohangzhan.com", defaultSiteHost)
@@ -806,7 +809,23 @@ func (s *Store) migrateDefaultsLocked() bool {
 			}
 		}
 		for i := range s.data.Sites {
-			if s.data.Sites[i].QQ == "" || s.data.Sites[i].QQ == "6595504" {
+			if s.data.Sites[i].QQ == "" {
+				s.data.Sites[i].QQ = defaultContactInfo
+			}
+		}
+		s.data.SchemaVersion = 2
+		changed = true
+	}
+	if s.data.SchemaVersion < currentSchemaVersion {
+		if strings.EqualFold(strings.TrimSpace(s.data.Settings.ContactQQ), legacyTypoContactInfo) {
+			s.data.Settings.ContactQQ = defaultContactInfo
+		}
+		s.data.Settings.Pages.AboutHTML = strings.ReplaceAll(s.data.Settings.Pages.AboutHTML, legacyTypoContactInfo, defaultContactInfo)
+		s.data.Settings.Pages.AdHTML = strings.ReplaceAll(s.data.Settings.Pages.AdHTML, legacyTypoContactInfo, defaultContactInfo)
+		s.data.Settings.Pages.RulesHTML = strings.ReplaceAll(s.data.Settings.Pages.RulesHTML, legacyTypoContactInfo, defaultContactInfo)
+		s.data.Settings.FooterDisclaimer = strings.ReplaceAll(s.data.Settings.FooterDisclaimer, legacyTypoContactInfo, defaultContactInfo)
+		for i := range s.data.Sites {
+			if strings.EqualFold(strings.TrimSpace(s.data.Sites[i].QQ), legacyTypoContactInfo) {
 				s.data.Sites[i].QQ = defaultContactInfo
 			}
 		}
@@ -830,8 +849,15 @@ func (s *Store) EnsureAdminCredentials(user, pass string) error {
 		salt, hash := hashPassword(pass)
 		s.data.Settings.AdminSalt = salt
 		s.data.Settings.AdminPassSHA = hash
+		s.initAdminPass = ""
 	}
-	return s.saveLocked()
+	if err := s.saveLocked(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(pass) != "" {
+		s.cleanupInitKeyFile()
+	}
+	return nil
 }
 
 var reSafeAdminPath = regexp.MustCompile(`^/[a-zA-Z0-9][a-zA-Z0-9_-]{1,39}$`)
@@ -905,6 +931,26 @@ func (s *Store) EnsureAdminPath(raw string) error {
 	return err
 }
 
+// InitialAdminPassword 返回首次初始化时生成的随机管理员密码（仅当本次启动新建凭据时非空）。
+func (s *Store) InitialAdminPassword() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.initAdminPass
+}
+
+func (s *Store) cleanupInitKeyFile() {
+	if s.filePath == "" {
+		return
+	}
+	_ = os.Remove(filepath.Join(filepath.Dir(s.filePath), "admin-init.key"))
+}
+
+func generateStrongPassword() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
 func hashPassword(pass string) (salt string, hash string) {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
@@ -944,7 +990,12 @@ func (s *Store) UpdateAdminPassword(oldPass, newPass string) error {
 	salt, hash := hashPassword(newPass)
 	s.data.Settings.AdminSalt = salt
 	s.data.Settings.AdminPassSHA = hash
-	return s.saveLocked()
+	s.initAdminPass = ""
+	if err := s.saveLocked(); err != nil {
+		return err
+	}
+	s.cleanupInitKeyFile()
+	return nil
 }
 
 func (s *Store) Settings() SiteSettings {
@@ -3993,7 +4044,6 @@ func mkSite(id, catID int, name, urlStr, desc, section, iconText, iconBg string,
 }
 
 func defaultSeedData() StoreData {
-	defaultSalt, defaultHash := hashPassword("admin123")
 	settings := SiteSettings{
 		SiteTitle:        "技术导航站 - 学习技术,就来技术导航站！",
 		Description:      "国内首屈一指的技术教程、活动导航分类平台，本站累计收录数千优质站点，一站式查阅全面权威的技术文章、实用工具与干货教程。",
@@ -4032,8 +4082,8 @@ func defaultSeedData() StoreData {
 		MonitorIntervalMin: 360,
 		MonitorAutoMeta:    true,
 		AdminUser:          "admin",
-		AdminSalt:          defaultSalt,
-		AdminPassSHA:       defaultHash,
+		AdminSalt:          "",
+		AdminPassSHA:       "",
 		AdminPath:          "/admin",
 	}
 
