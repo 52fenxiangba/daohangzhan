@@ -212,7 +212,7 @@ func (a *App) checkBacklink(sub Submission) {
 
 var keyPattern = regexp.MustCompile("^[a-zA-Z0-9-]{8,128}$")
 
-func (a *App) pushURLs(r *http.Request) (string, error) {
+func (a *App) pushURLs(r *http.Request) (message string, pushErr error) {
 	s := a.store
 	s.mu.RLock()
 	key, token := s.data.IndexKey, s.data.BaiduToken
@@ -223,7 +223,23 @@ func (a *App) pushURLs(r *http.Request) (string, error) {
 		return "", errors.New("请先在系统设置配置网站根地址")
 	}
 	var list []string
+	paths, e := a.publicPaths()
+	if e != nil {
+		return "", errors.New("站点地图读取失败")
+	}
+	eligible := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		eligible[p] = true
+	}
+	seen := map[string]bool{}
 	for _, p := range strings.Fields(r.FormValue("paths")) {
+		if !eligible[p] {
+			return "", errors.New("请仅提交当前站点地图内的公开路径")
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
 		if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "?#\\") || strings.HasPrefix(p, s.AdminPath()) {
 			return "", errors.New("仅支持本站公开路径，每行一个")
 		}
@@ -255,6 +271,19 @@ func (a *App) pushURLs(r *http.Request) (string, error) {
 		return "", errors.New("推送请求无效")
 	}
 	req.Header.Set("Content-Type", ct)
+	engine := r.FormValue("engine")
+	if engine != "baidu" && engine != "bing" {
+		return "", errors.New("未知推送渠道")
+	}
+	defer func() {
+		result := message
+		if pushErr != nil {
+			result = pushErr.Error()
+		}
+		if err := s.recordPush(engine, base, list, pushErr == nil, result); err != nil {
+			pushErr = err
+		}
+	}()
 	client := http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, e := client.Do(req)
 	if e != nil {
@@ -268,6 +297,9 @@ func (a *App) pushURLs(r *http.Request) (string, error) {
 		var v struct{ Success int }
 		if json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&v) != nil || v.Success < 1 {
 			return "", errors.New("百度未确认接收，请检查配额和授权")
+		}
+		if v.Success != len(list) {
+			return "", fmt.Errorf("百度确认接收 %d / %d 条，请核对该批次", v.Success, len(list))
 		}
 		return fmt.Sprintf("百度接收 %d 条", v.Success), nil
 	}

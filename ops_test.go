@@ -167,5 +167,17 @@ func TestPushProvidersOffline(t *testing.T) {
 		if _, err := a.pushURLs(r); err != nil {
 			t.Fatal(err)
 		}
+		if s.data.PushState[engine+" https://example.com/html/ls/1.html"] != "accepted" {
+			t.Fatal("missing receipt")
+		}
+	}
+	queues, logs := a.queues()
+	if len(logs) != 2 || len(queues) != 2 || queues[0].Accepted != 1 || queues[1].Accepted != 1 {
+		t.Fatal("queue totals")
+	}
+	r := httptest.NewRequest("POST", "/", nil)
+	r.Form = url.Values{"engine": {"bing"}, "paths": {"/admin/seo"}}
+	if _, err := a.pushURLs(r); err == nil {
+		t.Fatal("unexpected private path")
 	}
 }

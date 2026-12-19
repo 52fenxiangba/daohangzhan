@@ -111,6 +111,8 @@ func (s *Store) visible(id int) bool {
 }
 
 type OpsData struct {
+	Queues                     []pushQueue
+	PushLog                    []pushRecord
 	Storage                    string
 	Traffic                    []Traffic
 	Terms                      []Term
@@ -276,6 +278,7 @@ func (a *App) ops(w http.ResponseWriter, r *http.Request) {
 		o.Storage = "SQLite"
 	}
 	o.Terms = s.terms()
+	o.Queues, o.PushLog = a.queues()
 	d.Ops = o
 	a.renderAdmin(w, "admin.html", d)
 }

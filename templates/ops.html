@@ -47,6 +47,13 @@
 <h3>主动推送</h3><p>请先设置 Sitemap 网站根地址。百度令牌{{if .Ops.HasToken}}已设置{{else}}未设置{{end}}，IndexNow 密钥{{if .Ops.HasKey}}已设置{{else}}未设置{{end}}。提交由管理员手动触发。</p>
 <form method="post">{{template "growthToken" .}}<input type="password" name="token" autocomplete="off" placeholder="百度 token"><input type="password" name="key" autocomplete="off" placeholder="IndexNow key"><label><input type="checkbox" name="clear">清空两项</label><button name="action" value="keys">保存密钥</button></form>
 <form method="post">{{template "growthToken" .}}<textarea name="paths" placeholder="每行一个本站路径，例如 /html/ls/1.html" required class="op-wide"></textarea><select name="engine"><option value="bing">必应 IndexNow</option><option value="baidu">百度</option></select><button name="action" value="push">立即推送</button></form>
+<h3>待提交页面</h3>
+<p>按当前站点地图汇总分类、网站和资源详情。仅记录本版开始经后台提交的结果。接口受理不代表已收录。失败或部分受理的批次请先核对再手动重试。</p>
+{{range .Ops.Queues}}<details><summary>{{.Label}} · 待提交 {{.Pending}} · 已受理 {{.Accepted}} · 待核对 {{.Failed}}</summary>
+{{if .Paths}}<form method="post">{{template "growthToken" $}}<input type="hidden" name="engine" value="{{.Engine}}"><textarea class="op-wide" name="paths" rows="6" required aria-label="待提交路径">{{.Paths}}</textarea><button name="action" value="push">提交上方路径到{{.Label}}（最多 100 条）</button></form>{{else}}暂无待提交路径{{end}}</details>{{end}}
+<h3>最近 30 批推送记录</h3>
+{{range .Ops.PushLog}}<details><summary>{{.Time}} · {{.Engine}} · {{.Result}}</summary><pre>{{range .Paths}}{{.}}
+{{end}}</pre></details>{{else}}暂无提交记录{{end}}
 <h3>推荐到期时间 · 北京时间，留空表示长期有效</h3>
 {{range $slot,$list:=.Ops.Slots}}<details><summary>{{$slot}} · {{len $list}} 站</summary>{{range $list}}<form method="post" class="op-line">{{template "growthToken" $}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="slot" value="{{$slot}}">{{.Name}}<input type="datetime-local" name="until" value="{{.Until $slot}}"><button name="action" value="expiry">保存</button></form>{{end}}</details>{{end}}
 </section>

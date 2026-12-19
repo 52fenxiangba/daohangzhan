@@ -392,6 +392,8 @@ type DashboardStats struct {
 
 // StoreData 为 JSON 文件持久化的完整数据结构。
 type StoreData struct {
+	PushState            map[string]string `json:"push_state,omitempty"`
+	PushLog              []pushRecord      `json:"push_log,omitempty"`
 	BotDays              []crawlerDay
 	ExcludedSites        map[int]bool
 	IndexKey, BaiduToken string
