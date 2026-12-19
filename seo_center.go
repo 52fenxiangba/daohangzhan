@@ -121,7 +121,7 @@ func (s *Store) seoReport(q url.Values) seoReport {
 	}
 	for _, st := range s.data.Sites {
 		heading, auto := siteHeading(st, cats[st.CategoryID])
-		add(seoRow{Heading: heading, Original: st.SubTitle, Auto: auto, HTTP: strings.HasPrefix(strings.ToLower(st.URL), "http://"), Key: fmt.Sprint("site", st.ID), ID: st.ID, Name: st.Name, Path: fmt.Sprintf("/html/ls/%d/%d.html", st.CategoryID, st.ID), Title: siteTitle(st, cats[st.CategoryID]), Desc: st.Desc, Dead: st.LinkStatus == "dead", Excluded: s.data.ExcludedSites[st.ID], Thin: utf8.RuneCountInString(norm(st.Desc)) < 20})
+		add(seoRow{Heading: heading, Original: st.SubTitle, Auto: auto, HTTP: strings.HasPrefix(strings.ToLower(st.URL), "http://"), Key: fmt.Sprint("site", st.ID), ID: st.ID, Name: st.Name, Path: fmt.Sprintf("/html/ls/%d/%d.html", st.CategoryID, st.ID), Title: siteTitle(st, cats[st.CategoryID]), Desc: st.Desc, Dead: st.HealthClass() == "dead", Excluded: s.data.ExcludedSites[st.ID], Thin: utf8.RuneCountInString(norm(st.Desc)) < 20})
 	}
 	for _, art := range s.data.Articles {
 		if art.Pending || art.Kind == 2 {

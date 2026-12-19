@@ -333,7 +333,7 @@
                   <img src="{{siteIconURL .}}" alt="{{.Name}}" class="adm-site-ico" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon .}}';">
                   <div>
                     <strong>{{.Name}}</strong>
-                    {{if eq .LinkStatus "dead"}}<span class="status-pill st-err" title="{{.LinkError}}">失效 {{if .HTTPStatus}}{{.HTTPStatus}}{{end}}</span>{{else if eq .LinkStatus "ok"}}<span class="status-pill st-ok">正常</span>{{end}}
+                    {{if and .LinkStatus (ne .LinkStatus "ok")}}<span class="status-pill st-err" title="{{.LinkError}}">{{.HealthLabel}} {{if .HTTPStatus}}{{.HTTPStatus}}{{end}}</span>{{else if eq .LinkStatus "ok"}}<span class="status-pill st-ok">正常</span>{{end}}
                     {{if .MetaFetched}}<span class="sec-tag">SEO已抓</span>{{end}}
                     <div class="adm-sub-url">{{.URL}}</div>
                   </div>
@@ -1520,7 +1520,7 @@
       </div>
       {{if .MonitorStatus.Running}}
       <div class="adm-alert adm-alert-ok" id="monitorLiveBanner" data-running="1">
-        正在执行「{{.MonitorStatus.TaskName}}」：进度 {{.MonitorStatus.Done}} / {{.MonitorStatus.Total}}（正常 {{.MonitorStatus.OKCount}} · 失效 {{.MonitorStatus.DeadCount}} · 更新 SEO {{.MonitorStatus.MetaUpdated}}）
+        正在执行「{{.MonitorStatus.TaskName}}」：进度 {{.MonitorStatus.Done}} / {{.MonitorStatus.Total}}（正常 {{.MonitorStatus.OKCount}} · 疑似失效 {{.MonitorStatus.DeadCount}} · 待复核 {{.MonitorStatus.ReviewCount}} · 更新 SEO {{.MonitorStatus.MetaUpdated}}）
       </div>
       {{else if .MonitorStatus.LastSummary}}
       <div class="adm-url-sub" style="max-width:none;margin-bottom:12px;">最近任务：<strong>{{.MonitorStatus.LastSummary}}</strong>（完成时间：{{.MonitorStatus.FinishedAt}}）</div>
@@ -1571,8 +1571,8 @@
     {{else if eq .Section "monitor"}}
     <section class="adm-kpi-grid">
       <div class="adm-kpi-card"><span>全站收录数</span><strong>{{.Stats.SiteCount}}</strong></div>
-      <div class="adm-kpi-card"><span>已检测链接</span><strong>{{.Stats.CheckedSiteCount}}</strong></div>
-      <div class="adm-kpi-card"><span>疑似失效链接</span><strong class="kpi-warn">{{.Stats.DeadSiteCount}}</strong></div>
+      <div class="adm-kpi-card"><span>受限或待复核</span><strong>{{.Stats.ReviewCount}}</strong></div><div class="adm-kpi-card"><span>已检测链接</span><strong>{{.Stats.CheckedSiteCount}}</strong></div>
+      <div class="adm-kpi-card"><span>疑似失效（404/410）</span><strong class="kpi-warn">{{.Stats.DeadSiteCount}}</strong></div>
       <div class="adm-kpi-card"><span>已抓 SEO 元信息</span><strong style="color:#059669;">{{.Stats.MetaFetchedCount}}</strong></div>
     </section>
 
@@ -1583,7 +1583,7 @@
       </div>
       {{if .MonitorStatus.Running}}
       <div class="adm-alert adm-alert-ok" id="monitorLiveBanner" data-running="1">
-        正在执行「{{.MonitorStatus.TaskName}}」：{{.MonitorStatus.Done}} / {{.MonitorStatus.Total}}（正常 {{.MonitorStatus.OKCount}} · 失效 {{.MonitorStatus.DeadCount}} · 更新 SEO {{.MonitorStatus.MetaUpdated}}）
+        正在执行「{{.MonitorStatus.TaskName}}」：{{.MonitorStatus.Done}} / {{.MonitorStatus.Total}}（正常 {{.MonitorStatus.OKCount}} · 疑似失效 {{.MonitorStatus.DeadCount}} · 待复核 {{.MonitorStatus.ReviewCount}} · 更新 SEO {{.MonitorStatus.MetaUpdated}}）
       </div>
       {{else if .MonitorStatus.LastSummary}}
       <div class="adm-alert adm-alert-ok">{{.MonitorStatus.LastSummary}}（完成时间：{{.MonitorStatus.FinishedAt}}）</div>
@@ -1594,7 +1594,7 @@
           <option value="0">全部分类站点</option>
           {{range .Categories}}<option value="{{.ID}}" {{if eq $.FilterCat .ID}}selected{{end}}>仅分类：{{.Name}}</option>{{end}}
         </select>
-        <button type="submit" name="mode" value="check" class="adm-btn adm-btn-primary">检测链接是否失效</button>
+        <button type="submit" name="mode" value="check" class="adm-btn adm-btn-primary">检测链接是否失效</button><button type="submit" name="mode" value="review" class="adm-btn">仅复检异常链接</button>
         <button type="submit" name="mode" value="meta_missing" class="adm-btn">抓取未采集 SEO（只抓一次）</button>
         <button type="submit" name="mode" value="meta_force" class="adm-btn">手动强制重新抓取更新 SEO</button>
       </form>
@@ -1607,7 +1607,7 @@
           <select name="status">
             <option value="">全部状态</option>
             <option value="dead" {{if eq .MonitorFilter "dead"}}selected{{end}}>仅看疑似失效</option>
-            <option value="ok" {{if eq .MonitorFilter "ok"}}selected{{end}}>仅看正常访问</option>
+            <option value="restricted" {{if eq .MonitorFilter "restricted"}}selected{{end}}>访问受限</option><option value="limited" {{if eq .MonitorFilter "limited"}}selected{{end}}>请求限频</option><option value="timeout" {{if eq .MonitorFilter "timeout"}}selected{{end}}>超时</option><option value="dns" {{if eq .MonitorFilter "dns"}}selected{{end}}>DNS失败</option><option value="tls" {{if eq .MonitorFilter "tls"}}selected{{end}}>证书异常</option><option value="review" {{if eq .MonitorFilter "review"}}selected{{end}}>其他异常</option><option value="redirect" {{if eq .MonitorFilter "redirect"}}selected{{end}}>跨域跳转</option><option value="slow" {{if eq .MonitorFilter "slow"}}selected{{end}}>耗时至少3秒</option><option value="repeated" {{if eq .MonitorFilter "repeated"}}selected{{end}}>连续异常至少3次</option><option value="ok" {{if eq .MonitorFilter "ok"}}selected{{end}}>仅看正常访问</option>
             <option value="unchecked" {{if eq .MonitorFilter "unchecked"}}selected{{end}}>尚未检测</option>
             <option value="nometa" {{if eq .MonitorFilter "nometa"}}selected{{end}}>未抓 SEO 元信息</option>
           </select>
@@ -1642,10 +1642,10 @@
                 <div class="adm-url-sub" style="max-width:420px;">副标题：{{.SubTitle}}</div>
               </td>
               <td>
-                {{with .LineResults}}<div class="adm-url-sub">{{.}}</div>{{end}}{{if eq .LinkStatus "ok"}}
+                {{if .DurationMS}}<div>{{.DurationMS}} ms{{if .CheckFailures}} · 连续异常 {{.CheckFailures}} 次{{end}}</div>{{end}}{{if .RedirectHost}}<div>跳转到 {{.RedirectHost}}，未覆盖资料</div>{{end}}{{with .LineResults}}<div class="adm-url-sub">{{.}}</div>{{end}}{{if eq .LinkStatus "ok"}}
                 <span class="status-pill st-ok">正常 ({{.HTTPStatus}})</span>
-                {{else if eq .LinkStatus "dead"}}
-                <span class="status-pill st-err">失效{{if .HTTPStatus}} ({{.HTTPStatus}}){{end}}</span>
+                {{else if .LinkStatus}}
+                <span class="status-pill st-err">{{.HealthLabel}}{{if .HTTPStatus}} ({{.HTTPStatus}}){{end}}</span>
                 {{if .LinkError}}<div class="adm-err-sub">{{.LinkError}}</div>{{end}}
                 {{else}}
                 <span class="status-pill st-mute">未检测</span>
@@ -2427,7 +2427,7 @@
             if (!st) return;
             if (st.running) {
               liveBanner.textContent = "正在执行「" + st.task_name + "」：" + st.done + " / " + st.total +
-                "（正常 " + st.ok_count + " · 失效 " + st.dead_count + " · 更新 SEO " + st.meta_updated + "）";
+                "（正常 " + st.ok_count + " · 疑似失效 " + st.dead_count + " · 待复核 " + st.review_count + " · 更新 SEO " + st.meta_updated + "）";
             } else {
               clearInterval(timer);
               window.location.reload();

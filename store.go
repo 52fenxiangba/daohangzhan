@@ -76,6 +76,9 @@ type Site struct {
 	SortOrder     int              `json:"sort_order,omitempty"` // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
 	LineResults   string           `json:"line_results,omitempty"`
 	LinkStatus    string           `json:"link_status,omitempty"` // ""=未检测 | "ok" | "dead"
+	DurationMS    int64            `json:"check_ms,omitempty"`
+	RedirectHost  string           `json:"redirect_host,omitempty"`
+	CheckFailures int              `json:"check_failures,omitempty"`
 	HTTPStatus    int              `json:"http_status,omitempty"`
 	LastCheckedAt string           `json:"last_checked_at,omitempty"`
 	LinkError     string           `json:"link_error,omitempty"`
@@ -84,16 +87,18 @@ type Site struct {
 
 // SiteMonitorUpdate 表示单个站点的存活检测与 SEO 元信息抓取回写结果。
 type SiteMonitorUpdate struct {
-	LineResults     string
-	SiteID          int
-	LinkStatus      string
-	HTTPStatus      int
-	LastCheckedAt   string
-	LinkError       string
-	UpdateMeta      bool
-	MarkMetaFetched bool
-	SubTitle        string
-	Desc            string
+	DurationMS               int64
+	CheckedURL, RedirectHost string
+	LineResults              string
+	SiteID                   int
+	LinkStatus               string
+	HTTPStatus               int
+	LastCheckedAt            string
+	LinkError                string
+	UpdateMeta               bool
+	MarkMetaFetched          bool
+	SubTitle                 string
+	Desc                     string
 }
 
 // SoftwareItem 表示首页「实用软件」展示项（支持站内软件与第三方软件目录）。
@@ -364,6 +369,7 @@ type HeatStats struct {
 
 // DashboardStats 汇总后台仪表盘统计指标。
 type DashboardStats struct {
+	ReviewCount        int
 	VisitRejections    uint64
 	SiteCount          int
 	CategoryCount      int
@@ -1251,10 +1257,12 @@ func (s *Store) DashboardStats() DashboardStats {
 			autoArticles++
 		}
 	}
-	deadSites, checkedSites, metaFetched := 0, 0, 0
+	deadSites, checkedSites, metaFetched, review := 0, 0, 0, 0
 	for _, site := range s.data.Sites {
-		if site.LinkStatus == "dead" {
+		if site.HealthClass() == "dead" {
 			deadSites++
+		} else if site.LinkStatus != "" && site.LinkStatus != "ok" {
+			review++
 		}
 		if site.LinkStatus != "" {
 			checkedSites++
@@ -1264,6 +1272,7 @@ func (s *Store) DashboardStats() DashboardStats {
 		}
 	}
 	return DashboardStats{
+		ReviewCount:        review,
 		VisitRejections:    s.visits.rejected,
 		SiteCount:          len(s.data.Sites),
 		CategoryCount:      len(s.data.Categories),
@@ -1729,6 +1738,7 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 				}
 				if strings.TrimSpace(site.URL) == strings.TrimSpace(old.URL) {
 					site.LineResults = old.LineResults
+					site.DurationMS, site.RedirectHost, site.CheckFailures = old.DurationMS, old.RedirectHost, old.CheckFailures
 					site.LinkStatus = old.LinkStatus
 					site.HTTPStatus = old.HTTPStatus
 					site.LastCheckedAt = old.LastCheckedAt
@@ -2217,10 +2227,17 @@ func (s *Store) ApplySiteMonitorResults(updates []SiteMonitorUpdate) (int, error
 	metaChanged := 0
 	for i := range s.data.Sites {
 		u, ok := byID[s.data.Sites[i].ID]
-		if !ok {
+		if !ok || u.CheckedURL != "" && u.CheckedURL != s.data.Sites[i].URL {
 			continue
 		}
 		if u.LinkStatus != "" {
+			st := &s.data.Sites[i]
+			st.DurationMS, st.RedirectHost = u.DurationMS, u.RedirectHost
+			if u.LinkStatus == "ok" {
+				st.CheckFailures = 0
+			} else {
+				st.CheckFailures++
+			}
 			s.data.Sites[i].LineResults = u.LineResults
 			s.data.Sites[i].LinkStatus = u.LinkStatus
 			s.data.Sites[i].HTTPStatus = u.HTTPStatus

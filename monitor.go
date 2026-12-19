@@ -23,6 +23,7 @@ type MonitorStatus struct {
 	Done        int    `json:"done"`
 	OKCount     int    `json:"ok_count"`
 	DeadCount   int    `json:"dead_count"`
+	ReviewCount int    `json:"review_count"`
 	MetaUpdated int    `json:"meta_updated"`
 	StartedAt   string `json:"started_at"`
 	FinishedAt  string `json:"finished_at"`
@@ -181,13 +182,45 @@ func extractSiteSEOMeta(raw []byte, contentType string) (title string, desc stri
 	return title, desc
 }
 
+// Historical data used "dead" for every error. Reclassify on read as well.
+func healthClass(status string, code int, reason string) string {
+	if status != "dead" {
+		return status
+	}
+	switch code {
+	case 404, 410:
+		return "dead"
+	case 401, 403, 407, 451:
+		return "restricted"
+	case 429:
+		return "limited"
+	case 408, 504:
+		return "timeout"
+	case 0:
+		switch {
+		case strings.Contains(reason, "超时"):
+			return "timeout"
+		case strings.Contains(reason, "域名解析"):
+			return "dns"
+		case strings.Contains(reason, "证书"):
+			return "tls"
+		}
+	}
+	return "review"
+}
+func (s Site) HealthClass() string { return healthClass(s.LinkStatus, s.HTTPStatus, s.LinkError) }
+
+var healthLabels = map[string]string{"dead": "疑似失效", "restricted": "访问受限", "limited": "请求限频", "timeout": "响应超时", "dns": "域名解析失败", "tls": "证书异常", "review": "待复核", "ok": "正常", "": "未检测"}
+
+func (s Site) HealthLabel() string { return healthLabels[s.HealthClass()] }
+
 func simplifyMonitorErr(err error) string {
 	if err == nil {
 		return ""
 	}
 	msg := err.Error()
 	switch {
-	case strings.Contains(msg, "Timeout") || strings.Contains(msg, "deadline exceeded"):
+	case strings.Contains(strings.ToLower(msg), "timeout") || strings.Contains(msg, "deadline exceeded"):
 		return "连接超时"
 	case strings.Contains(msg, "no such host"):
 		return "域名解析失败"
@@ -224,15 +257,24 @@ func (m *SiteMonitorService) InspectSite(ctx context.Context, site Site, fetchMe
 		return u.LinkError
 	}
 	best := direct
-	if proxy.LinkStatus == "ok" && (direct.LinkStatus != "ok" || !direct.UpdateMeta && proxy.UpdateMeta) {
+	if proxy.LinkStatus == "ok" && (direct.LinkStatus != "ok" || !direct.UpdateMeta && proxy.UpdateMeta) || direct.LinkStatus == "dead" && proxy.LinkStatus == "restricted" {
 		best = proxy
 	}
 	best.LineResults = "直连 " + label(direct) + " · 代理 " + label(proxy)
 	return best
 }
-func (m *SiteMonitorService) inspectRoute(ctx context.Context, site Site, fetchMeta, forceMeta bool) SiteMonitorUpdate {
+func (m *SiteMonitorService) inspectRoute(ctx context.Context, site Site, fetchMeta, forceMeta bool) (upd SiteMonitorUpdate) {
+	start := time.Now()
+	defer func() {
+		upd.CheckedURL = site.URL
+		upd.DurationMS = max(int64(1), time.Since(start).Milliseconds())
+		upd.LinkStatus = healthClass(upd.LinkStatus, upd.HTTPStatus, upd.LinkError)
+		if upd.LinkStatus != "ok" {
+			upd.MarkMetaFetched = false
+		}
+	}()
 	nowStr := time.Now().Format("2006-01-02 15:04:05")
-	upd := SiteMonitorUpdate{
+	upd = SiteMonitorUpdate{
 		SiteID:        site.ID,
 		LastCheckedAt: nowStr,
 	}
@@ -272,6 +314,10 @@ func (m *SiteMonitorService) inspectRoute(ctx context.Context, site Site, fetchM
 	defer resp.Body.Close()
 
 	upd.HTTPStatus = resp.StatusCode
+	if resp.Request != nil && resp.Request.URL != nil && !strings.EqualFold(req.URL.Hostname(), resp.Request.URL.Hostname()) {
+		upd.RedirectHost = resp.Request.URL.Hostname()
+		needMeta = false
+	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 		upd.LinkStatus = "ok"
 	} else {
@@ -335,6 +381,13 @@ func (m *SiteMonitorService) StartBatchTask(mode string, catID int, siteIDs []in
 	forceMeta := false
 
 	switch mode {
+	case "review":
+		taskName = "仅复检异常链接"
+		for _, st := range candidates {
+			if st.LinkStatus != "" && st.LinkStatus != "ok" {
+				targets = append(targets, st)
+			}
+		}
 	case "meta_missing":
 		taskName = "单次补抓未采集 SEO 副标题/简介"
 		fetchMeta = true
@@ -432,8 +485,10 @@ func (m *SiteMonitorService) StartBatchTask(mode string, catID int, siteIDs []in
 			m.status.Done++
 			if upd.LinkStatus == "ok" {
 				m.status.OKCount++
-			} else {
+			} else if upd.LinkStatus == "dead" {
 				m.status.DeadCount++
+			} else {
+				m.status.ReviewCount++
 			}
 			m.mu.Unlock()
 			if len(batch) >= 20 {
@@ -445,8 +500,8 @@ func (m *SiteMonitorService) StartBatchTask(mode string, catID int, siteIDs []in
 		m.mu.Lock()
 		m.status.Running = false
 		m.status.FinishedAt = time.Now().Format("2006-01-02 15:04:05")
-		m.status.LastSummary = fmt.Sprintf("%s完成：共检测 %d 站，正常 %d，失效 %d，更新 SEO %d 站",
-			m.status.TaskName, m.status.Done, m.status.OKCount, m.status.DeadCount, m.status.MetaUpdated)
+		m.status.LastSummary = fmt.Sprintf("%s完成：共检测 %d 站，正常 %d，疑似失效 %d，待复核 %d，更新 SEO %d 站",
+			m.status.TaskName, m.status.Done, m.status.OKCount, m.status.DeadCount, m.status.ReviewCount, m.status.MetaUpdated)
 		m.mu.Unlock()
 	}()
 

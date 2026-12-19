@@ -75,8 +75,20 @@ func (s *Store) sitePage(cat int, query, slot string, page, limit int, status ..
 		for _, i := range indexes {
 			st := s.data.Sites[i]
 			switch filter {
-			case "ok", "dead":
-				if st.LinkStatus != filter {
+			case "ok", "dead", "restricted", "limited", "timeout", "dns", "tls", "review":
+				if st.HealthClass() != filter {
+					continue
+				}
+			case "slow":
+				if st.DurationMS < 3000 {
+					continue
+				}
+			case "redirect":
+				if st.RedirectHost == "" {
+					continue
+				}
+			case "repeated":
+				if st.CheckFailures < 3 {
 					continue
 				}
 			case "unchecked":
