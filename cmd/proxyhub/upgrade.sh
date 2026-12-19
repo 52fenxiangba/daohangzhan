@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 bin=/usr/local/bin/dhz-proxyhub
-backup=/var/backups/dhz-proxyhub-pre-1.16.1
+backup=/var/backups/dhz-proxyhub-pre-1.17.0
 [[ $EUID == 0 && $(uname -m) == x86_64 && -x $bin ]] || exit 1
 deploy(){
  install -m755 "$1" "$bin.new" && mv -f "$bin.new" "$bin" &&

@@ -41,6 +41,10 @@ type hub struct {
 	mu          sync.Mutex
 	active      map[string]int
 	lastAuth    map[string]string
+	authLog     []string
+	testing     sync.Mutex
+	failedAdmin int
+	window      time.Time
 	admin, csrf string
 	dirty       bool
 }
@@ -199,7 +203,26 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 	user, pw, ok := r.BasicAuth()
+	if ok {
+		h.mu.Lock()
+		limited := h.failedAdmin >= 10 && time.Now().Before(h.window)
+		h.mu.Unlock()
+		if limited {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(429)
+			return
+		}
+	}
 	if !ok || user != "admin" || subtle.ConstantTimeCompare([]byte(pw), []byte(h.admin)) != 1 {
+		if ok {
+			h.mu.Lock()
+			if time.Now().After(h.window) {
+				h.window = time.Now().Add(time.Minute)
+				h.failedAdmin = 0
+			}
+			h.failedAdmin++
+			h.mu.Unlock()
+		}
 		w.Header().Set("WWW-Authenticate", `Basic realm="ProxyHub"`)
 		w.WriteHeader(401)
 		return
@@ -212,7 +235,11 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var success bool
-		msg, success = h.change(r)
+		if r.PostFormValue("action") == "compare" {
+			msg, success = h.compare(r)
+		} else {
+			msg, success = h.change(r)
+		}
 		if success {
 			switch r.PostFormValue("action") {
 			case "enable", "disable", "node-on", "node-off":
@@ -236,6 +263,7 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		auth[k] = v
 	}
 	active := map[string]int{}
+	events := slices.Clone(h.authLog)
 	for k, v := range h.active {
 		active[k] = v
 	}
@@ -251,8 +279,9 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		state
 		Active         map[string]int
 		Auth           map[string]string
+		Events         []string
 		CSRF, Msg, Day string
-	}{s, active, auth, "", msg, time.Now().Format("2006-01-02")}
+	}{s, active, auth, events, "", msg, time.Now().Format("2006-01-02")}
 	switch r.URL.Path {
 	case "/api/status":
 		w.Header().Set("Content-Type", "application/json")

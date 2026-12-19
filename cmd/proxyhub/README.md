@@ -10,3 +10,9 @@
 6. 只读状态接口 `curl -u admin http://127.0.0.1:19090/api/status`。仅供管理员，不要给项目分发管理凭据。统计按服务器本地日期、已结束且已认证的连接计数，每 10 秒落盘。失败指未建成连接，不包括 HTTP 错误。节点检测会向百度发起请求。
 7. 数据备份用 `cp -a /var/lib/dhz-proxyhub /root/proxyhub-backup-$(date +%Y%m%d-%H%M%S)`。包含上游明文密码及管理密钥，严禁上传。恢复时先停止服务，用备份中的 hub.json 和 admin.key 覆盖对应文件并保留属主权限，随后启动服务。排查用 `journalctl -u dhz-proxyhub -n 30`。
 8. 回滚时先将项目改回 127.0.0.1:1080 和原凭据，再执行 `systemctl stop dhz-proxyhub && systemctl disable dhz-proxyhub`。保留配置，重新启用用 `systemctl enable dhz-proxyhub && systemctl start dhz-proxyhub`。导航站如需降级另用 v1.15.0 恢复包。
+
+## v1.17.0 升级
+
+适用于已安装 ProxyHub 的 Linux amd64 主机。上传升级包到单独的私有目录并解压，运行 `bash upgrade.sh`，服务会短暂重启。脚本备份原程序和配置，回滚用 `bash upgrade.sh rollback`，保留当前数据。不要把私有备份放进网站目录。
+
+线路对比只允许不带账号、查询参数的公网 HTTPS 地址，固定同一 IPv4，仅显示首个响应状态与耗时。测试会分别从宿主机和选中上游发送一次 GET，不会验证项目密码。请使用公开且允许测试的地址。认证记录在内存中保留最近 30 条，重启清空。管理入口在一分钟窗口内累计 10 次错误认证后暂停接受所有账号认证到窗口结束，代理流量不受影响。建议继续限制管理入口的外部访问。

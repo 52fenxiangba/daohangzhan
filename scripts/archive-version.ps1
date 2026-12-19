@@ -1,4 +1,4 @@
-﻿param(
+param(
   [Parameter(Mandatory)][string]$Previous,
   [string]$Version = '',
   [string[]]$ExtraUpdateFiles = @(),
@@ -99,62 +99,62 @@ if ([string]::IsNullOrWhiteSpace($notesText)) {
   $notesText = "- 详见仓库 CHANGELOG.md"
 }
 
-$updateListMd = (Get-ChildItem $updateDir -File | Sort-Object Name | ForEach-Object { "- `更新文件/$($_.Name)` ($([math]::Round($_.Length / 1KB, 1)) KB)" }) -join "`n"
-$restoreListMd = (Get-ChildItem $restoreDir -File | Sort-Object Name | ForEach-Object { "- `恢复文件/$($_.Name)` ($([math]::Round($_.Length / 1KB, 1)) KB)" }) -join "`n"
+$updateListMd = (Get-ChildItem $updateDir -File | Sort-Object Name | ForEach-Object { "- ``更新文件/$($_.Name)`` ($([math]::Round($_.Length / 1KB, 1)) KB)" }) -join "`n"
+$restoreListMd = (Get-ChildItem $restoreDir -File | Sort-Object Name | ForEach-Object { "- ``恢复文件/$($_.Name)`` ($([math]::Round($_.Length / 1KB, 1)) KB)" }) -join "`n"
 
 $emailScriptSection = ''
 if ($copiedExtraNames -contains 'replace-server-email.sh') {
   $emailScriptSection = @"
 
 ## 附加：服务器旧邮箱批量替换脚本
-若服务器历史库中仍残留 `52fenxiangba@gamil.com`，可先在宝塔停止 Go 项目后执行（脚本会自动站外备份并校验 JSON 合法性）：
-```bash
+若服务器历史库中仍残留 ``52fenxiangba@gamil.com``，可先在宝塔停止 Go 项目后执行（脚本会自动站外备份并校验 JSON 合法性）：
+``````bash
 bash replace-server-email.sh /www/wwwroot/daohangzhan
-```
-说明：`$Version` 主程序启动时也会自动将 `SchemaVersion < 3` 的旧库全量迁移至 `52fenxiangba@gmail.com`，与脚本兼容不冲突。
+``````
+说明：``$Version`` 主程序启动时也会自动将 ``SchemaVersion < 3`` 的旧库全量迁移至 ``52fenxiangba@gmail.com``，与脚本兼容不冲突。
 "@
 }
 
 $deployMd = @"
 # 技术导航站 $Version 部署与升级说明
 
-- **目标版本**：`$Version`
-- **上一版本（可回退）**：`$Previous`
+- **目标版本**：``$Version``
+- **上一版本（可回退）**：``$Previous``
 - **生成时间**：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
 
 ## 本次变更摘要
 $notesText
 
 ## 目录文件清单
-### `更新文件/`（上传至服务器执行升级）
+### ``更新文件/``（上传至服务器执行升级）
 $updateListMd
 
-### `恢复文件/`（升级异常时用于回退至 $Previous）
+### ``恢复文件/``（升级异常时用于回退至 $Previous）
 $restoreListMd
 
-### `部署说明/`
-- `部署说明/部署与升级说明.md`（本文件）
-- `部署说明/恢复说明.txt`（回退步骤）
-- `部署说明/SHA256.txt`（上述公开交付目录文件校验和）
+### ``部署说明/``
+- ``部署说明/部署与升级说明.md``（本文件）
+- ``部署说明/恢复说明.txt``（回退步骤）
+- ``部署说明/SHA256.txt``（上述公开交付目录文件校验和）
 
-> 安全提示：`本机私有快照/` 仅供本机留存，**严禁上传**至服务器公开目录或 GitHub。
+> 安全提示：``本机私有快照/`` 仅供本机留存，**严禁上传**至服务器公开目录或 GitHub。
 
 ## 宝塔面板增量升级步骤
-1. 在宝塔面板「网站 -> Go项目」或 Supervisor 中 **停止** 当前运行中的 `daohangzhan` 服务。
-2. 先将服务器原有的 `daohangzhan` 主程序与整个 `data/` 目录备份到站外安全位置。
-3. 从 `更新文件/` 选择对应服务器架构的升级包（常见为 `linux-amd64.zip`），上传解压并 **仅覆盖 `daohangzhan` 主程序文件**。
-4. 确认可执行权限：`chmod +x /www/wwwroot/daohangzhan/daohangzhan`。
+1. 在宝塔面板「网站 -> Go项目」或 Supervisor 中 **停止** 当前运行中的 ``daohangzhan`` 服务。
+2. 先将服务器原有的 ``daohangzhan`` 主程序与整个 ``data/`` 目录备份到站外安全位置。
+3. 从 ``更新文件/`` 选择对应服务器架构的升级包（常见为 ``linux-amd64.zip``），上传解压并 **仅覆盖 ``daohangzhan`` 主程序文件**。
+4. 确认可执行权限：``chmod +x /www/wwwroot/daohangzhan/daohangzhan``。
 5. 重新 **启动** 服务，确认进程正常监听。
 $emailScriptSection
 ## 管理员密码安全说明
-- **已有服务器升级**：100% 保留服务器原有管理员密码、后台隐藏目录与全部站点数据，不会覆盖也不会生成 `data/admin-init.key`。
-- **全新实例首次启动**：自动随机生成 32 位高强度管理员密码并保存至 `data/admin-init.key`（权限 `0600`），可通过 `cat data/admin-init.key` 查看；登录后修改密码或通过 `-admin-pass` 重置后自动清理该文件。
+- **已有服务器升级**：沿用服务器原有管理员密码、后台隐藏目录与全部站点数据，不会覆盖也不会生成 ``data/admin-init.key``。
+- **全新实例首次启动**：自动随机生成 32 位高强度管理员密码并保存至 ``data/admin-init.key``（权限 ``0600``），可通过 ``cat data/admin-init.key`` 查看；登录后修改密码或通过 ``-admin-pass`` 重置后自动清理该文件。
 
 ## 升级后验收清单
 - 首页、分类页、站点详情页、文章更新页正常打开（HTTP 200）。
 - 后台登录正常，联系方式、R2 配置与站点数据量一致。
-- `/sitemap.xml`、`/robots.txt` 与抓取任务运行正常。
-- 如需校验压缩包完整性，可对比 `部署说明/SHA256.txt`。
+- ``/sitemap.xml``、``/robots.txt`` 与抓取任务运行正常。
+- 如需校验压缩包完整性，可对比 ``部署说明/SHA256.txt``。
 "@
 [System.IO.File]::WriteAllText((Join-Path $docsDir '部署与升级说明.md'), "$deployMd`n", $utf8NoBom)
 

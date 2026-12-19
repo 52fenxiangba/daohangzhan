@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net"
 	"net/http/httptest"
@@ -32,6 +33,11 @@ func TestAdmin(t *testing.T) {
 		return s
 	}
 	run("GET", "/", "", "bad", 401)
+	for i := 1; i < 10; i++ {
+		run("GET", "/", "", "bad", 401)
+	}
+	run("GET", "/", "", "private", 429)
+	h.window = time.Now().Add(-time.Minute)
 	run("POST", "/", "action=toggle", "private", 403)
 	data := url.Values{"csrf": {"csrf"}, "action": {"project"}, "user": {"aihot"}, "limit": {"3"}, "source": {"127.0.0.1"}}
 	s := run("POST", "/", data.Encode(), "private", 200)
@@ -58,6 +64,16 @@ func TestAdmin(t *testing.T) {
 	run("POST", "/", "csrf=csrf&user=aihot&action=reset", "private", 400)
 	if !strings.Contains(run("GET", "/", "", "private", 200), "当前已启用") {
 		t.Fatal("status")
+	}
+}
+func TestProbeBounds(t *testing.T) {
+	for _, u := range []string{"http://example.com", "https://127.0.0.1", "https://172.19.0.1", "https://169.254.169.254", "https://example.org:444", "https://user:password@example.org", "https://example.org/?key=test"} {
+		if _, _, err := probeTarget(context.Background(), u); err == nil {
+			t.Fatal(u)
+		}
+	}
+	if _, ip, err := probeTarget(context.Background(), "https://1.1.1.1/rss"); err != nil || ip.String() != "1.1.1.1" {
+		t.Fatal(err)
 	}
 }
 func TestGateway(t *testing.T) {

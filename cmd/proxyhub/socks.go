@@ -165,6 +165,7 @@ func (h *hub) serve(c net.Conn) {
 			status = "认证成功"
 		}
 		h.lastAuth[user] = time.Now().Format("01-02 15:04:05") + " " + status
+		h.authLog = append([]string{user + " · " + h.lastAuth[user]}, h.authLog[:min(len(h.authLog), 29)]...)
 	}
 	if reason != "" {
 		h.mu.Unlock()

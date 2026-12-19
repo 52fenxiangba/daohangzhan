@@ -14,10 +14,14 @@ body{background:#f1f5f9;color:#19334a;font:15px/1.65 system-ui;margin:3% auto;pa
 <form method=post>{{template "token" $}}<input type=hidden name=port value="{{.Port}}"><button name=action value=first>设为首选</button><button name=action value="{{if .Disabled}}node-on{{else}}node-off{{end}}">{{if .Disabled}}启用{{else}}停用{{end}}</button>{{if .Disabled}}<button class=warn name=action value=remove>移除</button>{{end}}</form></article>{{end}}
 <form method=post>{{template "token" .}}<label>端口 <input name=port type=number min=1024 max=65535 required placeholder="1080"></label><input name=user aria-label="上游账号" placeholder="dhzproxy" required><input name=password type=password aria-label="上游密码" placeholder="上游密码" required autocomplete=new-password><button name=action value=node>添加或更新同端口</button></form>
 <small>每分钟经启用节点访问百度，显示至响应头耗时。建连失败自动尝试下一节点。</small></section>
+<section><h2>线路对比</h2>
+<form method=post>{{template "token" .}}<input name=target type=url required placeholder="https://example.com/rss" aria-label="公开 HTTPS 网址"><select name=port required aria-label="上游端口">{{range .Nodes}}{{if not .Disabled}}<option value="{{.Port}}">上游 {{.Port}}</option>{{end}}{{end}}</select><button name=action value=compare>对比直连与上游</button></form>
+<small>向同一公网 IPv4 各发一次 HTTPS GET，不跟随跳转。只测至响应头，未经过项目账号。请勿填写私密地址。</small></section>
 <section><h2>项目账号</h2>
 {{range $k,$p:=.Projects}}<article><b>{{$k}}</b> 当前{{if .Disabled}}已停用{{else}}已启用{{end}} · {{.Source}} · 并发 {{index $.Active $k}} / {{.Limit}} <small>最近认证 · {{or (index $.Auth $k) "本次启动后暂无记录"}}</small>
 <form method=post>{{template "token" $}}<input type=hidden name=user value="{{$k}}"><button name=action value="{{if .Disabled}}enable{{else}}disable{{end}}">{{if .Disabled}}启用{{else}}停用{{end}}</button>{{if .Disabled}}<button class=warn name=action value=reset>重置密码（仍停用）</button>{{end}}</form></article>{{end}}
 <form method=post>{{template "token" .}}<input name=user aria-label="项目账号" placeholder="项目账号，如 aihot" required pattern="[a-zA-Z0-9_\-]{1,48}"><label>允许来源 <input name=source required value="127.0.0.1"></label><label>并发 <input name=limit type=number min=1 max=128 required value=8></label><button name=action value=project>新增或更新同名账号</button></form><small>新密码仅展示一次。更新同名账号保留密码，停用后可重置。变更对新连接生效。</small></section>
 <section><h2>近 30 天 · 已结束连接</h2><table><tr><th>日期</th><th>项目</th><th>连接 / 失败</th><th>上行 B</th><th>下行 B</th></tr>
 {{range $d,$rows:=.Days}}{{range $k,$u:=$rows}}<tr><td>{{$d}}</td><td>{{$k}}</td><td>{{.Count}} / {{.Failed}}</td><td>{{.Up}}</td><td>{{.Down}}</td></tr>{{end}}{{else}}<tr><td colspan=5>暂无数据</td></tr>{{end}}</table></section>
+<section><details><summary>最近 30 次项目认证 · 本次启动以来</summary>{{range .Events}}<article>{{.}}</article>{{else}}暂无记录{{end}}</details></section>
 <a href="/">刷新状态</a> <a href="/api/status">只读 API</a></html>
