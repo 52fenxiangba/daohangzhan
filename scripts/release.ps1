@@ -100,6 +100,17 @@ $packMode = if ($FullPackage) { 'both' } else { 'upgrade' }
 if ($LASTEXITCODE -ne 0) { throw '宝塔打包失败' }
 Remove-Item $stageDir -Recurse -Force -ErrorAction SilentlyContinue
 
+# 生成 更新文件/、恢复文件/、部署说明/ 三文件夹存档及纯净公开回滚包
+$prevTag = "v$curRaw"
+$prevUpgradePkgs = @(Get-ChildItem (Join-Path $root "dist/daohangzhan-$prevTag-upgrade-*") -ErrorAction SilentlyContinue)
+$rollbackZipPath = Join-Path $root "dist/daohangzhan-$newTag-rollback-to-$prevTag.zip"
+$distShaPath = Join-Path $root "dist/$newTag-SHA256.txt"
+if ($prevUpgradePkgs.Count -eq 3) {
+  Write-Output "==> [4.5/6] 正在生成版本存档目录（更新文件 / 恢复文件 / 部署说明）与回滚包..."
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'archive-version.ps1') -Previous $prevTag -Version $newTag -ReleaseNotes $Message -Force
+  if ($LASTEXITCODE -ne 0) { throw '生成版本存档失败' }
+}
+
 # 6. Git 提交、打标签并推送 GitHub
 $gitExe = Find-Exe @('git', 'C:\Program Files\Git\cmd\git.exe', 'C:\Program Files (x86)\Git\cmd\git.exe')
 $ghExe  = Find-Exe @('gh', 'C:\Program Files\GitHub CLI\gh.exe')
@@ -137,6 +148,8 @@ if ($gitExe -and (Test-Path (Join-Path $root '.git'))) {
             (Join-Path $distDir "daohangzhan-$newTag-bt-linux-arm64.tar.gz")
           )
         }
+        if (Test-Path $rollbackZipPath) { $assets += $rollbackZipPath }
+        if (Test-Path $distShaPath) { $assets += $distShaPath }
         & $ghExe release create $newTag @assets --title "$newTag [$tagLabel]" --notes "[$tagLabel] $Message"
       }
     }
