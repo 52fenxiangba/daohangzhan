@@ -9,7 +9,7 @@
   <meta name="dateUpdate" content="{{.DateUpdate}}">
   <link rel="canonical" href="{{.Canonical}}">
   <script type="application/ld+json">{{.JSONLD}}</script>
-  <link rel="stylesheet" href="/static/css/style.css?v=1.15.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=1.17.0">
 </head>
 <body class="{{if .HeroHeader}}has-hero{{else}}has-solid{{end}}">
   <header class="site-header {{if .HeroHeader}}header-hero{{else}}header-solid{{end}}">
@@ -107,7 +107,7 @@
     <span>TOP</span>
   </button>
 
-  {{if or (eq .ActiveNav "rank") (eq .ActiveNav "home")}}<script src="/static/js/ranking.js" defer></script>{{end}}
+  {{if or (eq .ActiveNav "rank") (eq .ActiveNav "home")}}<script src="/static/js/ranking.js?v=1.17.0" defer></script>{{end}}
   <script src="/static/js/app.js"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -30,6 +31,31 @@ func (s *Store) buildLookup() {
 	}
 	idx.byCat[0] = all
 	s.lookup = idx
+}
+
+// A visit changes ordering only. Keep the existing search text and move the
+// affected row in the global and category indexes under Store.mu.
+func (s *Store) moveVisited(i int) {
+	if s.lookup == nil {
+		return
+	}
+	item := s.data.Sites[i]
+	for _, cat := range []int{0, item.CategoryID} {
+		rows := s.lookup.byCat[cat]
+		pos := slices.Index(rows, i)
+		if pos < 0 {
+			continue
+		}
+		for pos > 0 && rankBefore(item, s.data.Sites[rows[pos-1]]) {
+			rows[pos] = rows[pos-1]
+			pos--
+		}
+		for pos+1 < len(rows) && rankBefore(s.data.Sites[rows[pos+1]], item) {
+			rows[pos] = rows[pos+1]
+			pos++
+		}
+		rows[pos] = i
+	}
 }
 func (s *Store) sitePage(cat int, query, slot string, page, limit int, status ...string) ([]Site, int) {
 	s.mu.Lock()
@@ -99,10 +125,12 @@ func pageBounds(n, page, limit int) (int, int) {
 
 type homeCache struct {
 	sync.Mutex
-	origin  string
-	version uint64
-	until   time.Time
-	body    []byte
+	origin    string
+	version   uint64
+	until     time.Time
+	body      []byte
+	tag       string
+	assembled []byte
 }
 type indexWriter struct {
 	header http.Header
@@ -117,7 +145,7 @@ func (a *App) cachedIndex(w http.ResponseWriter, r *http.Request) {
 	c.Lock()
 
 	a.store.mu.RLock()
-	v := a.store.version + a.store.rankVersion
+	v := a.store.version
 	a.store.mu.RUnlock()
 	origin := canonicalURL(r) + time.Now().Format(time.DateOnly)
 	if c.origin != origin || c.version != v || !time.Now().Before(c.until) {
@@ -131,10 +159,22 @@ func (a *App) cachedIndex(w http.ResponseWriter, r *http.Request) {
 		}
 		c.origin = origin
 		c.version = v
-		c.until = time.Now().Add(10 * time.Second)
+		c.until = time.Now().Add(time.Minute)
 		c.body = buf.Bytes()
+		c.tag = ""
 	}
-	body := c.body
+	f, err := a.board("home")
+	if err != nil {
+		c.Unlock()
+		http.Error(w, "首页榜单暂时不可用", 500)
+		return
+	}
+	if c.tag != f.tag {
+		body := bytes.Replace(c.body, []byte(`<template id="liveTop"></template>`), f.top, 1)
+		c.assembled = bytes.Replace(body, []byte(`<template id="liveHeat"></template>`), f.heat, 1)
+		c.tag = f.tag
+	}
+	body := c.assembled
 	c.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(body)

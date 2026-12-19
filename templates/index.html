@@ -219,7 +219,7 @@
           <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}今日榜单{{end}}</h2>
           <a href="/html/rank.html" class="more-arrow" aria-label="查看完整排行榜">&gt;</a>
         </div>
-        {{template "liveTop" .}}
+        <template id="liveTop"></template>
       </div>
 {{end}}{{end}}
 {{if and (eq .Key "heat") (not .Off)}}{{with $.ForBlock .}}
@@ -228,7 +228,7 @@
         <div class="box-title-row">
           <h2 class="box-title">{{if .BlockTitle}}{{.BlockTitle}}{{else}}热度指数{{end}}</h2>
         </div>
-        {{template "liveHeat" .}}
+        <template id="liveHeat"></template>
       </div>
 {{end}}{{end}}
 {{end}}    </div>

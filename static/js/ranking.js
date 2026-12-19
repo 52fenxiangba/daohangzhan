@@ -3,7 +3,7 @@
   const selectors = board ? ['.rank-board-list'] : ['.rank-list', '.heat-lines'];
   if (!selectors.some(s => document.querySelector(s))) return;
   const query = new URLSearchParams(location.search).get('type');
-  const mode = board ? (['month', 'total'].includes(query) ? query : 'today') : 'home';
+  const mode = board ? (['month', 'total', 'week', 'yesterday', 'growth'].includes(query) ? query : 'today') : 'home';
   let etag = '', busy = false;
   async function refresh() {
     if (document.hidden || busy) return;

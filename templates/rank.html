@@ -4,9 +4,13 @@
     <div class="rank-hero-title-group">
       <h1>网站实时点击擂台榜</h1>
       <p>每 5 秒自动更新 · 同一 IP 每 60 秒最多计 6 次访问</p>
+      {{if eq .RankMode "growth"}}<small>近 7 天访问量减去此前 7 天，仅展示正增长。历史从升级当天开始累计。</small>{{else if or (eq .RankMode "yesterday") (eq .RankMode "week")}}<small>仅统计升级后记录的访问，近 7 天包含今天。</small>{{end}}
     </div>
     <ul class="rank-type-tabs">
       <li><a href="/html/rank.html?type=today" class="{{if eq .RankMode "today"}}active{{end}}">实时当天</a></li>
+      <li><a href="/html/rank.html?type=yesterday" class="{{if eq .RankMode "yesterday"}}active{{end}}">昨日榜单</a></li>
+      <li><a href="/html/rank.html?type=week" class="{{if eq .RankMode "week"}}active{{end}}">近七天</a></li>
+      <li><a href="/html/rank.html?type=growth" class="{{if eq .RankMode "growth"}}active{{end}}">增长榜</a></li>
       <li><a href="/html/rank.html?type=month" class="{{if eq .RankMode "month"}}active{{end}}">本月榜单</a></li>
       <li><a href="/html/rank.html?type=total" class="{{if eq .RankMode "total"}}active{{end}}">总榜巅峰</a></li>
     </ul>
@@ -37,12 +41,12 @@
         <span class="cat-logo-ico-wrap"><img src="{{siteIconURL $s}}" alt="{{$s.Name}}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='{{siteFallbackIcon $s}}';"></span>
         <div class="cat-logo-text">
           <strong>{{$s.Name}}</strong>
-          <small>{{hostOf $s.URL}}</small>
+          <small>{{if $s.RankChange}}<span title="对比昨日榜单前 50 名">{{$s.RankChange}}</span> · {{end}}{{hostOf $s.URL}}</small>
         </div>
       </a>
       <p class="rank-intro">{{$s.Desc}}</p>
       <div class="rank-click">
-        {{if eq $.RankMode "month"}}{{$s.MonthClicks}} 次访问{{else if eq $.RankMode "total"}}{{$s.TotalClicks}} 次访问{{else}}{{$s.TodayClicks}} 次访问{{end}}
+        {{if eq $.RankMode "growth"}}+{{end}}{{$s.RankCount}} 次访问
       </div>
       <a href="{{siteGoURL $s}}" target="_blank" rel="noopener noreferrer" class="rank-go">去看看</a>
     </li>

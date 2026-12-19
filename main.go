@@ -240,6 +240,7 @@ func randRange(min, max int) int {
 
 type App struct {
 	home           homeCache
+	boards         boardCache
 	store          *Store
 	captcha        *CaptchaManager
 	adminAuth      *AdminAuth
@@ -576,8 +577,6 @@ func (a *App) handleIndex(w http.ResponseWriter, r *http.Request) {
 		FunArticles:   funArticles,
 		HomeTools:     homeTools,
 		Tools:         allTools,
-		Top10:         a.store.TopSites("today", 10),
-		Heat:          a.store.HeatStats(),
 		CategoryRows:  rows,
 		FriendLinks:   a.store.FriendLinks(),
 	})
@@ -947,13 +946,16 @@ func (a *App) handleTools(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) handleRank(w http.ResponseWriter, r *http.Request) {
 	mode := r.URL.Query().Get("type")
-	if mode != "month" && mode != "total" {
+	if !validRankMode(mode) {
 		mode = "today"
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	title := "网站实时点击擂台榜 - 技术导航站"
-	desc := "查看技术导航站今日、本月及累计热门点击排行榜。"
+	desc := "查看今日、昨日、近七天、本月、累计访问和近七天增长榜。"
 	can := canonicalURL(r)
+	if mode != "today" {
+		can += "?type=" + mode
+	}
 	a.render(w, "rank.html", PageData{
 		Title:       title,
 		Description: desc,

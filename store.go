@@ -70,6 +70,9 @@ type Site struct {
 	GoogleWeight  int              `json:"google_weight"`
 	Trend         []int            `json:"trend"`
 	TrendDate     string           `json:"trend_date,omitempty"`
+	Visits        *visitHistory    `json:"visit_history,omitempty"`
+	RankCount     int              `json:"-"`
+	RankChange    string           `json:"-"`
 	SortOrder     int              `json:"sort_order,omitempty"` // 0=按点击热度自动排序，>0=手动排序位（1最前，升序）
 	LineResults   string           `json:"line_results,omitempty"`
 	LinkStatus    string           `json:"link_status,omitempty"` // ""=未检测 | "ok" | "dead"
@@ -361,6 +364,7 @@ type HeatStats struct {
 
 // DashboardStats 汇总后台仪表盘统计指标。
 type DashboardStats struct {
+	VisitRejections    uint64
 	SiteCount          int
 	CategoryCount      int
 	ArticleCount       int
@@ -1259,6 +1263,7 @@ func (s *Store) DashboardStats() DashboardStats {
 		}
 	}
 	return DashboardStats{
+		VisitRejections:    s.visits.rejected,
 		SiteCount:          len(s.data.Sites),
 		CategoryCount:      len(s.data.Categories),
 		ArticleCount:       len(s.data.Articles),
@@ -1686,6 +1691,7 @@ func (s *Store) SaveSite(site Site, applyClicks ...bool) (Site, error) {
 					}
 				}
 				site.AddedAt = old.AddedAt
+				site.Visits = old.Visits
 				if overrideClicks {
 					if site.TodayClicks < 0 {
 						site.TodayClicks = 0
@@ -2520,54 +2526,14 @@ func (s *Store) recordSiteVisit(id int, ip string) (Site, bool, error) {
 			s.data.Sites[i].TodayClicks++
 			s.data.Sites[i].MonthClicks++
 			s.data.Sites[i].TotalClicks++
+			s.data.Sites[i].Visits = s.data.Sites[i].Visits.add(calendarDay(now))
 			rollSiteTrend(&s.data.Sites[i], now)
 			s.markSite(id)
-			s.lookup = nil
+			s.moveVisited(i)
 			return siteSnapshot(s.data.Sites[i]), true, nil
 		}
 	}
 	return Site{}, false, nil
-}
-
-func (s *Store) TopSites(mode string, limit int) []Site {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	day := time.Now().Format(time.DateOnly)
-	out := make([]Site, 0)
-	for _, item := range s.data.Sites {
-		currentCounts(&item, day)
-		count := item.TodayClicks
-		switch mode {
-		case "month":
-			count = item.MonthClicks
-		case "total":
-			count = item.TotalClicks
-		}
-		if count > 0 {
-			out = append(out, item)
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		switch mode {
-		case "total":
-			if out[i].TotalClicks != out[j].TotalClicks {
-				return out[i].TotalClicks > out[j].TotalClicks
-			}
-		case "month":
-			if out[i].MonthClicks != out[j].MonthClicks {
-				return out[i].MonthClicks > out[j].MonthClicks
-			}
-		default:
-			if out[i].TodayClicks != out[j].TodayClicks {
-				return out[i].TodayClicks > out[j].TodayClicks
-			}
-		}
-		return out[i].TotalClicks > out[j].TotalClicks
-	})
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out
 }
 
 func (s *Store) HeatStats() HeatStats {
