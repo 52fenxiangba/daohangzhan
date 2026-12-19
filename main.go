@@ -675,6 +675,7 @@ func (a *App) handleLS(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Robots-Tag", "noindex, follow")
 		}
 		title := siteTitle(site, cat.Name)
+		site.SubTitle, _ = siteHeading(site, cat.Name)
 		can := canonicalURL(r)
 		a.render(w, "site_detail.html", PageData{
 			Title:           title,
@@ -1082,7 +1083,14 @@ func (a *App) renderSendPage(w http.ResponseWriter, r *http.Request, data PageDa
 }
 
 func (a *App) handleIdeaGet(w http.ResponseWriter, r *http.Request) {
-	a.renderIdeaPage(w, r, PageData{})
+	var data PageData
+	if id := num(r.URL.Query().Get("site")); id > 0 {
+		if st, ok := a.store.SiteByID(id); ok {
+			data.FormRemark = fmt.Sprintf("站点纠错 #%d %s\n问题说明：", id, truncateRunes(st.Name, 60))
+			w.Header().Set("X-Robots-Tag", "noindex, follow")
+		}
+	}
+	a.renderIdeaPage(w, r, data)
 }
 
 func (a *App) handleIdeaPost(w http.ResponseWriter, r *http.Request) {

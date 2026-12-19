@@ -60,3 +60,37 @@ func TestSEOManagement(t *testing.T) {
 		t.Fatal(fmt.Sprint(r.Total))
 	}
 }
+
+func TestSEOHeadingAndUndo(t *testing.T) {
+	app, s, h := newTestApp(t)
+	st := Site{Name: "示例", SubTitle: "示例 - 精选优质站点与实用技术资源入口", Desc: "示例是便捷的在线工具。第二句", URL: "http://www.example.org"}
+	if text, auto := siteHeading(st, "工具"); !auto || text != "示例 · 便捷的在线工具" {
+		t.Fatal(text)
+	}
+	st.Desc = "短"
+	if text, _ := siteHeading(st, "工具"); text != "示例 · example.org" {
+		t.Fatal(text)
+	}
+	st.SubTitle = "人工维护"
+	if text, auto := siteHeading(st, "工具"); text != st.SubTitle || auto {
+		t.Fatal(text)
+	}
+	cookie := loginAdminHelper(t, app, h, "/admin/login", "admin", s.InitialAdminPassword())
+	sess, _ := app.adminAuth.Get(cookie.Value)
+	for _, act := range []string{"metadata", "undo-meta"} {
+		form := url.Values{"csrf_token": {sess.CSRFToken}, "id": {"3"}, "action": {act}, "key": {"site3"}, "title": {"人工标题"}}
+		req := httptest.NewRequest("POST", "/admin/seo", strings.NewReader(form.Encode()))
+		req.AddCookie(cookie)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 303 || (s.seo("site3").Title == "人工标题") != (act == "metadata") {
+			t.Fatal(act, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/idea.html?site=3", nil))
+	if !strings.Contains(w.Body.String(), "站点纠错 #3") {
+		t.Fatal("feedback")
+	}
+}

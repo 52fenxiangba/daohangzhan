@@ -392,6 +392,7 @@ type StoreData struct {
 	Traffic              []Traffic
 	Searches             map[string]int
 	SEO                  map[string]SEOFields
+	PreviousSEO          map[string]SEOFields `json:"previous_seo,omitempty"`
 	HotWords             []string
 	Daily                []DailyCrawl
 	Trash                []Site

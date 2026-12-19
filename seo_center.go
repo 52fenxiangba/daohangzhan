@@ -47,12 +47,15 @@ func (s *Store) noteBot(r *http.Request) {
 }
 
 type seoRow struct {
+	Heading, Original                     string
+	Auto, HTTP, CanUndo                   bool
 	Key, Path, Title, Desc, Problem, Name string
 	ID                                    int
 	Article                               bool
 	Dead, Excluded, Thin, Duplicate       bool
 }
 type seoReport struct {
+	Auto, HTTP                                                           int
 	Rows                                                                 []seoRow
 	Bots                                                                 []crawlerDay
 	Total, Score, Problems, Dead, Excluded, Thin, Duplicate, Page, Pages int
@@ -61,6 +64,39 @@ type seoReport struct {
 
 func siteTitle(st Site, cat string) string {
 	return trimTitle32(fmt.Sprintf("%s - %s导航 - 技术导航站", st.Name, cat))
+}
+
+// Resolve legacy placeholder headings at display time. Never rewrite editorial data.
+func siteHeading(st Site, cat string) (string, bool) {
+	name := strings.TrimSpace(st.Name)
+	sub := strings.TrimSpace(st.SubTitle)
+	if sub != "" && sub != name+" - 精选优质站点与实用技术资源入口" && sub != name+" - 精选收录站点" {
+		return sub, false
+	}
+	desc := strings.Join(strings.Fields(st.Desc), " ")
+	if strings.HasPrefix(desc, name) {
+		desc = strings.TrimLeft(strings.TrimPrefix(desc, name), " ：:|-—，,")
+		desc = strings.TrimPrefix(desc, "是")
+	}
+	if i := strings.IndexAny(desc, "。！？；\n|"); i >= 0 {
+		desc = desc[:i]
+	}
+	if utf8.RuneCountInString(desc) > 24 {
+		if i := strings.IndexAny(desc, "，,"); i >= 0 {
+			desc = desc[:i]
+		}
+	}
+	desc = strings.TrimSpace(desc)
+	if n := utf8.RuneCountInString(desc); n >= 5 && n <= 24 && !strings.ContainsAny(desc, "<>") && !strings.Contains(desc, "://") && desc != name {
+		return name + " · " + desc, true
+	}
+	if u, err := url.Parse(st.URL); err == nil && u.Hostname() != "" {
+		return name + " · " + strings.TrimPrefix(u.Hostname(), "www."), true
+	}
+	if cat != "" {
+		return name + " · " + cat, true
+	}
+	return name, true
 }
 func articleTitle(art Article) string { return trimTitle32(art.Title + " - 技术导航站") }
 func (s *Store) seoReport(q url.Values) seoReport {
@@ -75,6 +111,7 @@ func (s *Store) seoReport(q url.Values) seoReport {
 		cats[cat.ID] = cat.Name
 	}
 	add := func(row seoRow) {
+		_, row.CanUndo = s.data.PreviousSEO[row.Key]
 		f := s.data.SEO[row.Key]
 		row.Title = first(f.Title, row.Title)
 		row.Desc = first(f.Description, row.Desc)
@@ -83,7 +120,8 @@ func (s *Store) seoReport(q url.Values) seoReport {
 		rows = append(rows, row)
 	}
 	for _, st := range s.data.Sites {
-		add(seoRow{Key: fmt.Sprint("site", st.ID), ID: st.ID, Name: st.Name, Path: fmt.Sprintf("/html/ls/%d/%d.html", st.CategoryID, st.ID), Title: siteTitle(st, cats[st.CategoryID]), Desc: st.Desc, Dead: st.LinkStatus == "dead", Excluded: s.data.ExcludedSites[st.ID], Thin: utf8.RuneCountInString(norm(st.Desc)) < 20})
+		heading, auto := siteHeading(st, cats[st.CategoryID])
+		add(seoRow{Heading: heading, Original: st.SubTitle, Auto: auto, HTTP: strings.HasPrefix(strings.ToLower(st.URL), "http://"), Key: fmt.Sprint("site", st.ID), ID: st.ID, Name: st.Name, Path: fmt.Sprintf("/html/ls/%d/%d.html", st.CategoryID, st.ID), Title: siteTitle(st, cats[st.CategoryID]), Desc: st.Desc, Dead: st.LinkStatus == "dead", Excluded: s.data.ExcludedSites[st.ID], Thin: utf8.RuneCountInString(norm(st.Desc)) < 20})
 	}
 	for _, art := range s.data.Articles {
 		if art.Pending || art.Kind == 2 {
@@ -96,6 +134,13 @@ func (s *Store) seoReport(q url.Values) seoReport {
 	report.Total = len(rows)
 	for _, row := range rows {
 		var issues []string
+		if row.Auto {
+			report.Auto++
+		}
+		if row.HTTP {
+			report.HTTP++
+			issues = append(issues, "HTTP 地址待核实")
+		}
 		t, d := norm(row.Title), norm(row.Desc)
 		if t == "" {
 			issues = append(issues, "缺标题")
@@ -134,6 +179,14 @@ func (s *Store) seoReport(q url.Values) seoReport {
 		}
 		row.Problem = strings.Join(issues, " · ")
 		switch report.Filter {
+		case "auto":
+			if !row.Auto {
+				continue
+			}
+		case "http":
+			if !row.HTTP {
+				continue
+			}
 		case "issue":
 			if row.Problem == "" {
 				continue
@@ -155,7 +208,7 @@ func (s *Store) seoReport(q url.Values) seoReport {
 				continue
 			}
 		}
-		if strings.Contains(norm(row.Name+" "+row.Title+" "+row.Desc+" "+row.Path), norm(report.Query)) {
+		if strings.Contains(norm(row.Name+" "+row.Title+" "+row.Desc+" "+row.Path+" "+row.Heading), norm(report.Query)) {
 			report.Rows = append(report.Rows, row)
 		}
 	}
@@ -192,7 +245,7 @@ func (a *App) seoCenter(w http.ResponseWriter, r *http.Request) {
 		}
 		id := num(r.PostFormValue("id"))
 		act := r.PostFormValue("action")
-		if act == "metadata" {
+		if act == "metadata" || act == "undo-meta" {
 			key := r.PostFormValue("key")
 			if id <= 0 || key != fmt.Sprint("site", id) && key != fmt.Sprint("article", id) {
 				http.Error(w, "无效页面", 400)
@@ -203,12 +256,34 @@ func (a *App) seoCenter(w http.ResponseWriter, r *http.Request) {
 				s.data.SEO = map[string]SEOFields{}
 			}
 			prev, exists := s.data.SEO[key]
+			if s.data.PreviousSEO == nil {
+				s.data.PreviousSEO = map[string]SEOFields{}
+			}
+			backup, hasBackup := s.data.PreviousSEO[key]
 			item := prev
-			item.Title = strings.TrimSpace(r.PostFormValue("title"))
-			item.Description = strings.TrimSpace(r.PostFormValue("desc"))
+			if act == "undo-meta" {
+				if !hasBackup {
+					s.mu.Unlock()
+					http.Error(w, "没有可恢复的记录", 400)
+					return
+				}
+				item = backup
+				delete(s.data.PreviousSEO, key)
+			} else {
+				item.Title = strings.TrimSpace(r.PostFormValue("title"))
+				item.Description = strings.TrimSpace(r.PostFormValue("desc"))
+				if item != prev {
+					s.data.PreviousSEO[key] = prev
+				}
+			}
 			s.data.SEO[key] = item
 			err := s.saveLocked()
 			if err != nil {
+				if hasBackup {
+					s.data.PreviousSEO[key] = backup
+				} else {
+					delete(s.data.PreviousSEO, key)
+				}
 				if exists {
 					s.data.SEO[key] = prev
 				} else {

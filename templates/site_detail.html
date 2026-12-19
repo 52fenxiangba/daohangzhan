@@ -16,10 +16,8 @@
       <h1 class="detail-title">{{or .Site.SubTitle .Site.Name}}</h1>
       <div class="detail-meta-grid">
         <div class="meta-item">
-          <span class="meta-label">网站打分：</span>
-          <span class="meta-stars" aria-label="{{.Site.Rating}}星">
-            {{range (stars .Site.Rating)}}<svg viewBox="0 0 20 20" width="16" height="16" fill="#fadb14"><polygon points="10,1.5 12.7,7 18.8,7.9 14.4,12.2 15.4,18.2 10,15.3 4.6,18.2 5.6,12.2 1.2,7.9 7.3,7"/></svg>{{end}}
-          </span>
+          <span class="meta-label">最近检测：</span>
+          <span class="meta-val">{{or .Site.LastCheckedAt "暂无记录"}}</span>
         </div>
         <div class="meta-item">
           <span class="meta-label">网址链接：</span>
@@ -75,6 +73,7 @@
   <section class="panel-box detail-body-box">
     <div class="detail-section">
       <h2 class="box-title">网站介绍</h2>
+      <p><a href="/idea.html?site={{.Site.ID}}">报告失效链接或纠正网站资料</a></p>
       <p class="detail-intro">{{.Site.Desc}}</p>
     </div>
 
