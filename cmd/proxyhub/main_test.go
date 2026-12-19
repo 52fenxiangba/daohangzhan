@@ -47,6 +47,18 @@ func TestAdmin(t *testing.T) {
 	if strings.Contains(s, "csrf") || strings.Contains(s, saved.Projects["aihot"].Hash) {
 		t.Fatal("leak")
 	}
+	for _, action := range []string{"disable", "disable", "enable", "enable"} {
+		run("POST", "/", "csrf=csrf&user=aihot&action="+action, "private", 303)
+		b, e = os.ReadFile("hub.json")
+		var disk state
+		if e != nil || json.Unmarshal(b, &disk) != nil || disk.Projects["aihot"].Disabled != (action == "disable") || disk.Projects["aihot"].Hash != saved.Projects["aihot"].Hash {
+			t.Fatal(action)
+		}
+	}
+	run("POST", "/", "csrf=csrf&user=aihot&action=reset", "private", 400)
+	if !strings.Contains(run("GET", "/", "", "private", 200), "当前已启用") {
+		t.Fatal("status")
+	}
 }
 func TestGateway(t *testing.T) {
 	listen := func() net.Listener {
@@ -88,6 +100,12 @@ func TestGateway(t *testing.T) {
 		return c
 	}
 	connect("bad", 1)
+	h.mu.Lock()
+	reason := h.lastAuth["app"]
+	h.mu.Unlock()
+	if !strings.Contains(reason, "密码不匹配") {
+		t.Fatal(reason)
+	}
 	c := connect("key", 0)
 	connect("key", 1)
 	c.Write([]byte{5, 1, 0, 1, 127, 0, 0, 1, 0, 80})

@@ -143,7 +143,30 @@ func (h *hub) serve(c net.Conn) {
 	h.mu.Lock()
 	p, ok := h.Projects[user]
 	src, _, _ := net.SplitHostPort(c.RemoteAddr().String())
-	if !ok || p.Disabled || p.Source != src || subtle.ConstantTimeCompare([]byte(hash(pass)), []byte(p.Hash)) != 1 || h.active[user] >= p.Limit {
+	reason := ""
+	switch {
+	case !ok:
+		reason = "未知账号"
+	case p.Disabled:
+		reason = "账号已停用"
+	case p.Source != src:
+		reason = "来源不匹配"
+	case subtle.ConstantTimeCompare([]byte(hash(pass)), []byte(p.Hash)) != 1:
+		reason = "项目密码不匹配"
+	case h.active[user] >= p.Limit:
+		reason = "达到并发上限"
+	}
+	if ok {
+		if h.lastAuth == nil {
+			h.lastAuth = map[string]string{}
+		}
+		status := reason
+		if status == "" {
+			status = "认证成功"
+		}
+		h.lastAuth[user] = time.Now().Format("01-02 15:04:05") + " " + status
+	}
+	if reason != "" {
 		h.mu.Unlock()
 		c.Write([]byte{1, 1})
 		return

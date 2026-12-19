@@ -40,6 +40,7 @@ type hub struct {
 	state
 	mu          sync.Mutex
 	active      map[string]int
+	lastAuth    map[string]string
 	admin, csrf string
 	dirty       bool
 }
@@ -100,7 +101,7 @@ func (h *hub) change(r *http.Request) (string, bool) {
 	switch action {
 	case "alias":
 		s.Alias = alias
-	case "project", "reset", "toggle":
+	case "project", "reset", "enable", "disable":
 		if !nameRE.MatchString(user) || (!exists && action != "project") {
 			return "项目账号格式错误", false
 		}
@@ -113,16 +114,19 @@ func (h *hub) change(r *http.Request) (string, bool) {
 			p.Source = src.String()
 			p.Limit = limit
 		}
+		if action == "reset" && !p.Disabled {
+			return "请先停用账号再重置密码", false
+		}
 		if !exists || action == "reset" {
 			pw := token()
 			p.Hash = hash(pw)
 			msg = user + " 的密码仅展示一次，请立即保存 " + pw
 		}
-		if action == "toggle" {
-			p.Disabled = !p.Disabled
+		if action == "enable" || action == "disable" {
+			p.Disabled = action == "disable"
 		}
 		s.Projects[user] = p
-	case "node", "remove", "switch", "first":
+	case "node", "remove", "node-on", "node-off", "first":
 		i := slices.IndexFunc(s.Nodes, func(n node) bool { return n.Port == port })
 		if action == "node" {
 			pw := get("password")
@@ -148,7 +152,7 @@ func (h *hub) change(r *http.Request) (string, bool) {
 			copy(s.Nodes[1:i+1], s.Nodes[:i])
 			s.Nodes[0] = n
 		} else {
-			s.Nodes[i].Disabled = !s.Nodes[i].Disabled
+			s.Nodes[i].Disabled = action == "node-off"
 		}
 	default:
 		return "操作无效", false
@@ -209,15 +213,28 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		var success bool
 		msg, success = h.change(r)
-		if !success {
+		if success {
+			switch r.PostFormValue("action") {
+			case "enable", "disable", "node-on", "node-off":
+				http.Redirect(w, r, "/?saved=1", http.StatusSeeOther)
+				return
+			}
+		} else {
 			w.WriteHeader(400)
 		}
 	} else if r.Method != "GET" {
 		w.WriteHeader(405)
 		return
 	}
+	if r.Method == "GET" && r.URL.Query().Get("saved") == "1" {
+		msg = "状态已保存，请核对下方的当前状态"
+	}
 	h.mu.Lock()
 	s := clone(h.state)
+	auth := map[string]string{}
+	for k, v := range h.lastAuth {
+		auth[k] = v
+	}
 	active := map[string]int{}
 	for k, v := range h.active {
 		active[k] = v
@@ -233,8 +250,9 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	data := struct {
 		state
 		Active         map[string]int
+		Auth           map[string]string
 		CSRF, Msg, Day string
-	}{s, active, "", msg, time.Now().Format("2006-01-02")}
+	}{s, active, auth, "", msg, time.Now().Format("2006-01-02")}
 	switch r.URL.Path {
 	case "/api/status":
 		w.Header().Set("Content-Type", "application/json")
