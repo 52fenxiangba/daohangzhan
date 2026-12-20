@@ -294,6 +294,9 @@ func (a *App) applyOps(r *http.Request) (string, error) {
 	if act == "editorial" {
 		return a.articleActions(r)
 	}
+	if act == "github_sites" {
+		return s.importProjects()
+	}
 	if act == "import" {
 		return a.importSites(r, cat)
 	}

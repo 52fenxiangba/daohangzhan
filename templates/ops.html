@@ -18,7 +18,11 @@
 <select name="show"><option value="">保留分类图标设置</option><option value="yes">显示图标</option><option value="no">隐藏图标</option></select>
 <input type="number" name="weight" min="0" max="10" placeholder="百度权重"><button>修改所选</button></form>
 {{range .Ops.Matches}}<form method="post" class="op-line">{{template "opsToken" $}}<input type="checkbox" name="selected" value="{{.ID}}" form="opBatch"><input type="hidden" name="action" value="quick"><input type="hidden" name="view" value="quick"><input type="hidden" name="q" value="{{$.Ops.Query}}"><input type="hidden" name="id" value="{{.ID}}"><input name="name" aria-label="名称" value="{{.Name}}" required><input class="op-wide" name="desc" aria-label="简介" value="{{.Desc}}"><input aria-label="百度权重" name="weight" type="number" min="0" max="10" value="{{.BaiduWeight}}"><button>保存</button><a href="{{$.AdminBase}}/sites?edit={{.ID}}">详情</a></form>{{end}}</section>
-<section class="adm-panel" data-page="import"><h2>批量导入</h2><p>每行一个网址，或 CSV 格式「网址,名称,简介」。最多 300 条。按域名忽略 www 和协议，自动补全缺失的标题、简介与远程图标。</p>
+<section class="adm-panel" data-page="import"><h2>GitHub 项目网站 · 2026-12-20</h2>
+<p>871 个项目主页和在线应用，覆盖 19 个分类。检查时首页返回 HTTP 200。按同名分类导入，跳过缺失分类、已有域名及回收站中的域名。建议先在「数据快照」备份。</p>
+<form method="post" onsubmit="return confirm('按分类添加尚未收录的项目网站？')">{{template "opsToken" .}}<input type="hidden" name="view" value="import"><input type="hidden" name="action" value="github_sites"><button>按分类导入 GitHub 站点</button></form>
+<p>来源：GitHub 项目主页及 <a href="https://github.com/awesome-selfhosted/awesome-selfhosted" target="_blank" rel="noopener">Awesome Selfhosted</a> 贡献者，按 <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a> 筛选、重新分类并检查网址。</p>
+<h2>批量导入</h2><p>每行一个网址，或 CSV 格式「网址,名称,简介」。最多 300 条。按域名忽略 www 和协议，自动补全缺失的标题、简介与远程图标。</p>
 <form method="post">{{template "opsToken" .}}<input type="hidden" name="view" value="import"><input type="hidden" name="action" value="import"><input type="file" id="opFile" accept=".txt,.csv"><select name="cat" required><option value="">选择分类</option>{{range .Categories}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select><textarea id="opLines" name="lines" rows="9" style="width:100%" required></textarea><button>导入去重后的站点</button></form>
 <h3>同域名站点 · {{len .Ops.Duplicates}} 条</h3>{{range .Ops.Duplicates}}<p><a href="{{$.AdminBase}}/sites?edit={{.ID}}">{{.Name}} · {{.URL}}</a></p>{{else}}暂无重复{{end}}</section>
 <section class="adm-panel" data-page="category"><h2>二级分类与 SEO</h2><p>隐藏后从首页与分类导航中移除，保留站点详情和已有推荐。</p>
